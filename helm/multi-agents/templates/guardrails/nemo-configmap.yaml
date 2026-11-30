@@ -56,6 +56,16 @@ data:
                 - name: phone
                   score: 0.75
                   regex: '(?:(?:\+|\b00)33[\s.-]?(?:\(0\)[\s.-]?)?|\b0)[1-9](?:[\s.-]?\d{2}){4}\b'
+            # International numbers only: "+" or "00", a country code, then groups of
+            # digits. Replaces Presidio's PHONE_NUMBER on output, which can match other digit runs
+            # (case numbers, amounts) in the answers (guardrails.pii.outputEntities).
+            - name: intl_phone
+              supported_language: en
+              supported_entity: INTL_PHONE
+              patterns:
+                - name: intl
+                  score: 0.75
+                  regex: '(?:\+|\b00)[1-9]\d{0,2}[\s.-]?(?:\(0\)[\s.-]?)?\(?\d{1,4}\)?(?:[\s.-]?\d{2,4}){2,4}\b'
             - name: fr_plate
               supported_language: en
               supported_entity: FR_PLATE

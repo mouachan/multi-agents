@@ -1,0 +1,2 @@
+{{- /* Renders nothing: stops the install / upgrade when templates/_validate.tpl finds a problem */}}
+{{- include "multi-agents.validate" . }}

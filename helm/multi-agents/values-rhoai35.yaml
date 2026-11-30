@@ -4,19 +4,17 @@
 #   decoupled A2A agents · MCP Gateway + MCPServer CRs · NeMo Guardrails (PII masking)
 #   MLflow tracing + Prompt Registry · SPIFFE/SPIRE agent identity (ZTWIM)
 # =============================================================================
-# Secrets are passed at install time — never commit real values:
+# Secrets are passed at install time — never commit real values (RHOAI-3.5-SETUP.md, section 7):
 #   helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-namespace \
 #     -f helm/multi-agents/values-rhoai35.yaml \
-#     --set global.clusterDomain=<apps.cluster-domain> \
 #     --set models.external.host=<external-maas-host> \
-#     --set secrets.maasExternalApiKey=<external-maas-key> \
-#     --set secrets.postgresPassword=<pw> --set secrets.postgresAdminPassword=<pw> \
-#     --set secrets.ogxDbPassword=<pw> --set minio.rootPassword=<pw>
+#     --set secrets.maasExternalApiKey=<external-maas-key> --timeout 30m
+# The cluster domain is read from the cluster, the passwords are generated at the first install
+# and kept afterwards; the images follow global.imageTag (values.yaml).
 # =============================================================================
 
 global:
-  clusterDomain: "REPLACE_WITH_CLUSTER_DOMAIN"
-  namespace: multi-agents
+  clusterDomain: ""   # empty = the cluster's apps domain
 
 models:
   reasoning: llama-scout-17b    # chat: ~2 s per agent turn on the external MaaS (gpt-oss-120b: 2-70 s)

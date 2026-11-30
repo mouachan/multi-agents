@@ -1,6 +1,6 @@
 {{/* route prefix */}}
 {{- define "frontend_route_prefix_full" -}}
-frontend-{{ .Values.global.namespace }}
+frontend-{{ include "multi-agents.namespace" . }}
 {{- end -}}
 
 {{/* truncated route prefix, complying with 63 chars limit */}}

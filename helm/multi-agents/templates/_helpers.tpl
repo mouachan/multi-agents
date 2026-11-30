@@ -48,18 +48,57 @@ app.kubernetes.io/name: {{ include "multi-agents.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{/* =========================================================================
+Render cache: values computed once per render (cluster lookups, generated passwords) so that every
+template, and the checksums of the workloads, see the same value. Lives in .Values for the render
+only (Helm stores the user-supplied values, not this map).
+Usage: include "multi-agents.cache.init" . then (get .Values "_rendered")
+========================================================================= */}}
+{{- define "multi-agents.cache.init" -}}
+{{- if not (hasKey .Values "_rendered") }}{{ $_ := set .Values "_rendered" dict }}{{ end -}}
+{{- end -}}
+
+{{/* "true" when the render can read the cluster (install, upgrade, --dry-run=server); empty for
+     helm template / helm lint / Argo CD, where lookup returns nothing */}}
+{{- define "multi-agents.online" -}}
+{{- include "multi-agents.cache.init" . -}}
+{{- $cache := get .Values "_rendered" -}}
+{{- if not (hasKey $cache "online") -}}
+{{- $_ := set $cache "online" (ternary "true" "" (not (empty (lookup "v1" "Namespace" "" "default")))) -}}
+{{- end -}}
+{{- get $cache "online" -}}
+{{- end -}}
+
+{{/* "true" when a value is empty or still a REPLACE_* placeholder */}}
+{{- define "multi-agents.isPlaceholder" -}}
+{{- $v := toString (. | default "") -}}
+{{- if or (not $v) (hasPrefix "REPLACE" $v) -}}true{{- end -}}
+{{- end -}}
+
 {{/*
-Get cluster domain
+Cluster apps domain: global.clusterDomain, or the cluster's own (config.openshift.io Ingress
+"cluster", .spec.domain) when left empty. Empty when it cannot be read (offline render):
+templates/_validate.tpl stops the install then.
 */}}
 {{- define "multi-agents.clusterDomain" -}}
-{{- .Values.global.clusterDomain }}
+{{- include "multi-agents.cache.init" . -}}
+{{- $cache := get .Values "_rendered" -}}
+{{- if not (hasKey $cache "clusterDomain") -}}
+{{- $d := toString (.Values.global.clusterDomain | default "") -}}
+{{- if and (include "multi-agents.isPlaceholder" $d) (.Capabilities.APIVersions.Has "config.openshift.io/v1") -}}
+{{- $d = dig "spec" "domain" "" (lookup "config.openshift.io/v1" "Ingress" "" "cluster") -}}
+{{- end -}}
+{{- if include "multi-agents.isPlaceholder" $d }}{{ $d = "" }}{{ end -}}
+{{- $_ := set $cache "clusterDomain" $d -}}
+{{- end -}}
+{{- get $cache "clusterDomain" -}}
 {{- end }}
 
 {{/*
-Get namespace
+Namespace of the resources: global.namespace, or the release namespace (helm -n) when empty
 */}}
 {{- define "multi-agents.namespace" -}}
-{{- .Values.global.namespace }}
+{{- .Values.global.namespace | default .Release.Namespace }}
 {{- end }}
 
 {{/*
@@ -70,13 +109,70 @@ Get image registry
 {{- end }}
 
 {{/*
-Build full image name
+Image of a component built from this repository: <registry>/<repository>:<tag>. The tag defaults to
+global.imageTag (one tag per release, scripts/build-all.sh); image.tag pins one component and
+image.registry moves it to another registry.
+Usage: include "multi-agents.image" (dict "root" $ "image" .Values.backend.image)
 */}}
 {{- define "multi-agents.image" -}}
-{{- $registry := .registry -}}
-{{- $repository := .repository -}}
-{{- $tag := .tag -}}
-{{- printf "%s/%s:%s" $registry $repository $tag }}
+{{- $root := .root -}}
+{{- $tag := toString (.image.tag | default $root.Values.global.imageTag | default "") -}}
+{{- if not $tag }}{{ fail (printf "no tag for image %s: set global.imageTag" .image.repository) }}{{ end -}}
+{{- printf "%s/%s:%s" (.image.registry | default (include "multi-agents.imageRegistry" $root)) .image.repository $tag -}}
+{{- end }}
+
+{{/* Images built from this repository, by values path (JSON): NOTES.txt lists the pinned ones */}}
+{{- define "multi-agents.componentImages" -}}
+{{- $m := dict "backend.image" .Values.backend.image "frontend.image" .Values.frontend.image
+      "dataInit.image" .Values.dataInit.image "guardrails.gliner.image" .Values.guardrails.gliner.image -}}
+{{- range $n := splitList " " (include "multi-agents.mcp.serverKeys" .) }}{{ $_ := set $m (printf "mcp.%s.image" $n) (index $.Values.mcp $n).image }}{{ end -}}
+{{- range $n := list "claims" "tenders" "postal" }}{{ $_ := set $m (printf "agents.%s.image" $n) (index $.Values.agents $n).image }}{{ end -}}
+{{- toJson $m -}}
+{{- end }}
+
+{{/* =========================================================================
+Secret values owned by the chart. The value given at install (--set) wins; a value left empty or as
+a REPLACE_* placeholder keeps the one already in the cluster Secret (lookup), so an upgrade never
+changes a password the database was initialised with; otherwise (first install) a random one is
+generated when "generate" is true. Without cluster access (helm template, Argo CD) the existing
+Secret cannot be read: generating would change the password at every render, so the install stops
+unless global.skipApiChecks (offline rendering) is set.
+Usage: include "multi-agents.secretValue" (dict "root" $ "name" "secrets.postgresPassword"
+         "value" .Values.secrets.postgresPassword "secret" "postgresql-secret" "key" "POSTGRES_PASSWORD" "generate" true)
+========================================================================= */}}
+{{- define "multi-agents.secretValue" -}}
+{{- $root := .root -}}
+{{- if not (include "multi-agents.isPlaceholder" .value) -}}
+{{- toString .value -}}
+{{- else -}}
+{{- include "multi-agents.cache.init" $root -}}
+{{- $cache := get $root.Values "_rendered" -}}
+{{- $id := printf "secret/%s/%s" .secret .key -}}
+{{- if not (hasKey $cache $id) -}}
+{{- $found := "" -}}
+{{- $existing := lookup "v1" "Secret" (include "multi-agents.namespace" $root) .secret -}}
+{{- if $existing }}{{ if hasKey ($existing.data | default dict) .key }}{{ $found = index $existing.data .key | b64dec }}{{ end }}{{ end -}}
+{{- if and (not $found) .generate -}}
+{{- if not (or (include "multi-agents.online" $root) $root.Values.global.skipApiChecks) -}}
+{{- fail (printf "%s is not set and the existing Secret %s cannot be read (no cluster access: helm template, Argo CD). Pass it explicitly (a generated one would change at every render), or --set global.skipApiChecks=true for an offline render." .name .secret) -}}
+{{- end -}}
+{{- $found = randAlphaNum 24 -}}
+{{- end -}}
+{{- $_ := set $cache $id $found -}}
+{{- end -}}
+{{- get $cache $id -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Checksum of chart templates (Secrets, ConfigMaps) a workload reads: a change rolls its pods.
+Usage: include "multi-agents.checksum" (list $ "/postgresql/secret.yaml" "/minio/secret.yaml")
+*/}}
+{{- define "multi-agents.checksum" -}}
+{{- $root := first . -}}
+{{- $out := "" -}}
+{{- range rest . }}{{ $out = print $out (include (print $root.Template.BasePath .) $root) }}{{ end -}}
+{{- $out | sha256sum | trunc 16 -}}
 {{- end }}
 
 {{/* multi-arch nodeAffinity */}}

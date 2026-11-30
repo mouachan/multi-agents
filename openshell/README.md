@@ -94,19 +94,21 @@ Agent Sandbox `0.9.0`. The official guide
    ```
 
 4. **Images** (podman, linux/amd64, private repositories: give the cluster pull
-   credentials read access to `code-sandbox` and `sandbox-exec-server`):
+   credentials read access to `code-sandbox` and `sandbox-exec-server`). `sandbox-exec-server`
+   is built with the other images of the chart, under `global.imageTag`
+   (`scripts/build-all.sh --push`); the sandbox image itself has its own tag
+   (`mcp.sandbox.env.SANDBOX_IMAGE`):
 
    ```bash
    podman build --platform linux/amd64 -t quay.io/<your-org>/multi-agents/code-sandbox:v3.5 openshell/sandbox-image
-   podman build --platform linux/amd64 -t quay.io/<your-org>/multi-agents/sandbox-exec-server:v3.5 \
-     -f backend/mcp_servers/sandbox_exec_server/Containerfile backend/mcp_servers
    ```
 
-5. **Enable it in the chart** (`mcp.sandbox.enabled`, on in `values-rhoai35.yaml`):
+5. **Enable it in the chart** (`mcp.sandbox.enabled`, off in `values-rhoai35.yaml`):
 
    ```bash
-   helm upgrade multi-agents helm/multi-agents -n multi-agents --reuse-values \
-     --set mcp.sandbox.enabled=true --set agents.claims.image.tag=v3.5.4
+   helm upgrade multi-agents helm/multi-agents -n multi-agents \
+     -f helm/multi-agents/values-rhoai35.yaml --reset-then-reuse-values \
+     --set mcp.sandbox.enabled=true --timeout 30m
    ```
 
 ## Verify

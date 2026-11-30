@@ -33,12 +33,21 @@ data:
         exit 1
     fi
 
-    echo Waiting for postgres ...
-    while :
+    # Bounded wait: a failed Job shows the cause, an endless loop would only hit Helm's timeout
+    WAIT_SECONDS="${PG_WAIT_SECONDS:-300}"
+    echo "Waiting for postgres (up to ${WAIT_SECONDS} s) ..."
+    elapsed=0
+    until PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \
+            --host postgresql "$POSTGRESQL_DATABASE" -c "\\l" >/dev/null
     do
-        PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \
-            --host postgresql "$POSTGRESQL_DATABASE" -c "\\l" && break
+        if [ "$elapsed" -ge "$WAIT_SECONDS" ]; then
+            echo "ERROR: PostgreSQL (service postgresql) did not accept $POSTGRESQL_USER after ${WAIT_SECONDS} s."
+            echo "       Check: oc get pod postgresql-0; oc logs postgresql-0 (a password changed in"
+            echo "       postgresql-secret after the first start is refused: PGDATA keeps the first one)."
+            exit 1
+        fi
         sleep 5
+        elapsed=$((elapsed + 5))
     done
 
     # =========================================================================

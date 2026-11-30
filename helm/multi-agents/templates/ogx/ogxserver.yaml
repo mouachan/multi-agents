@@ -25,6 +25,11 @@ spec:
       {{- toYaml .Values.ogx.resources | nindent 6 }}
     overrides:
       env:
+      # The CRD has no pod-annotation field and the operator only watches the run-config
+      # ConfigMap: a change of this value is what rolls the pods when a chart Secret they read
+      # changes. The minted maas-api-key is handled by its Job (templates/maas/api-key-job.yaml).
+      - name: CHART_SECRETS_CHECKSUM
+        value: {{ include "multi-agents.checksum" (list $ "/ogx/secret.yaml" "/postgresql/secret.yaml" "/minio/secret.yaml") | quote }}
       - name: MAAS_API_KEY
         valueFrom:
           secretKeyRef:

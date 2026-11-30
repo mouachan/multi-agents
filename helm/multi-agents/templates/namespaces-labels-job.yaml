@@ -3,7 +3,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: {{ include "multi-agents.fullname" . }}-label-namespaces
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ include "multi-agents.namespace" . }}
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
     app.kubernetes.io/component: namespace-setup
@@ -27,7 +27,7 @@ spec:
       serviceAccountName: {{ include "multi-agents.fullname" . }}-namespace-labeler
       containers:
         - name: label-namespaces
-          image: registry.redhat.io/openshift4/ose-cli:latest
+          image: {{ .Values.global.cliImage }}
           command:
             - /bin/bash
             - -c
@@ -36,8 +36,8 @@ spec:
               echo "=== Adding OpenShift AI labels to namespaces ==="
 
               # Label main namespace
-              oc label namespace {{ .Values.global.namespace }} \
+              oc label namespace {{ include "multi-agents.namespace" . }} \
                 opendatahub.io/dashboard=true --overwrite
-              echo "✓ Labeled {{ .Values.global.namespace }}"
+              echo "✓ Labeled {{ include "multi-agents.namespace" . }}"
 
               echo "=== ✓ All namespaces labeled successfully ==="

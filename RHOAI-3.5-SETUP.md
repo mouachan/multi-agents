@@ -84,15 +84,12 @@ apiVersion: kuadrant.io/v1beta1
 kind: Kuadrant
 metadata: {name: kuadrant, namespace: kuadrant-system}
 spec: {}
----
-# OCP 4.20 has no pre-created openshift-default GatewayClass; the MCP Gateway (chart value
-# mcpGateway.gatewayClassName) and the MaaS docs expect it. Same controller as RHOAI's.
-apiVersion: gateway.networking.k8s.io/v1
-kind: GatewayClass
-metadata: {name: openshift-default}
-spec: {controllerName: openshift.io/gateway-controller/v1}
 EOF
 ```
+
+OCP 4.20 has no pre-created `openshift-default` GatewayClass: the chart creates it for the MCP
+Gateway when the cluster has none (`mcpGateway.createGatewayClass`, controller
+`openshift.io/gateway-controller/v1`, kept on uninstall); an existing one is left as it is.
 
 Private images: add the registry credentials (e.g. a quay robot) to the cluster pull
 secret, scoped to your namespace (`quay.io/<your-org>`), so every ServiceAccount can pull.
@@ -269,23 +266,19 @@ How it is used — no mesh, no TLS plumbing:
 
 ## 6. Build & push images (Mac, Podman, linux/amd64)
 
-Every image builds from its Containerfile, on the Mac, for the cluster's architecture:
+Every image of the chart builds from its Containerfile, on the Mac, for the cluster's
+architecture, with **one tag**: `global.imageTag` of `helm/multi-agents/values.yaml` (the default
+of the script). It builds backend, frontend, data-init, gliner-server, the three agents and the
+seven MCP servers, pushes them and removes the local images:
 
 ```bash
 podman login quay.io
-R=quay.io/<your-org>/multi-agents; T=<tag>
-podman build --platform linux/amd64 -t $R/backend:$T backend/
-podman build --platform linux/amd64 -t $R/frontend:$T frontend/              # npm build inside the image
-podman build --platform linux/amd64 -t $R/data-init:$T data-init/
-podman build --platform linux/amd64 -t $R/gliner-server:$T guardrails/gliner-server/   # names, for NeMo
-for a in claims tenders postal; do                                           # one Containerfile, three agents
-  podman build --platform linux/amd64 -f agents/Containerfile --build-arg AGENT=$a-agent -t $R/$a-agent:$T .
-done
-for s in ocr rag claims tenders postal tracking sandbox_exec; do             # MCP servers (context holds shared/)
-  podman build --platform linux/amd64 -f backend/mcp_servers/${s}_server/Containerfile -t $R/${s//_/-}-server:$T backend/mcp_servers
-done
-podman push ...    # each image, then set its tag in values.yaml (or --set), and remove the local images
+QUAY_REPO=quay.io/<your-org>/multi-agents scripts/build-all.sh --push        # IMAGE_TAG=<tag> to override
 ```
+
+A new release tag = a new `global.imageTag` in `values.yaml`, then a build with it. Do not pin
+the tag of one component (`<component>.image.tag`) unless you mean to: a pinned tag stays in the
+release values and overrides `global.imageTag` on every later upgrade (see *Upgrades* below).
 
 ---
 
@@ -295,15 +288,30 @@ podman push ...    # each image, then set its tag in values.yaml (or --set), and
 helm upgrade --install multi-agents helm/multi-agents \
   -n multi-agents --create-namespace \
   -f helm/multi-agents/values-rhoai35.yaml \
-  --set global.clusterDomain=<apps.cluster-domain> \
   --set global.imageRegistry=quay.io/<your-org>/multi-agents \
   --set models.external.host=<external-maas-host> \
   --set secrets.maasExternalApiKey=<external-maas-api-key> \
-  --set secrets.postgresPassword=<password> \
-  --set secrets.postgresAdminPassword=<password> \
-  --set secrets.ogxDbPassword=<password> \
-  --set minio.rootPassword=<password>
+  --timeout 30m
 ```
+
+* **`--timeout 30m`**: Helm waits for every hook Job, and data-init (OCR of the seeded documents,
+  embeddings) and the AI hub catalog restart take longer than Helm's 5 minute default. Do not add
+  `--wait`: OGX only starts once the hook Jobs created its key, database and bucket.
+* **Cluster domain**: read from the cluster (`config.openshift.io` Ingress `cluster`); set
+  `global.clusterDomain` only to use another one.
+* **Passwords** (PostgreSQL, OGX database, MinIO): generated at the first install, then read back
+  from their Secrets at every upgrade, so the database keeps working. A value passed with `--set`
+  replaces them (PostgreSQL keeps the password of its first start: change it in the database too).
+  The external MaaS key is required at the first install, then kept the same way.
+* **Checks**: before applying anything, the chart stops with the list of what is missing —
+  placeholders left for enabled features, operator APIs of enabled features (OGX, NeMo, MCP
+  lifecycle operator, MCP Gateway, Kuadrant, MaaS, ZTWIM, Perses), namespaces of other components
+  (`rhoai-model-registries`, `models-as-a-service`, ...), the SPIFFE CSI driver
+  (`templates/_validate.tpl`). `helm template` without a cluster needs
+  `--set global.skipApiChecks=true` (throwaway passwords, no checks); never set it for an install.
+  With Argo CD (no `lookup`), pass the passwords and `global.clusterDomain` explicitly.
+* **Hook order** (post-install / post-upgrade): namespace labels, MinIO bucket, MaaS API key,
+  PostgreSQL databases, prompt sync, AI hub catalog restart, data-init.
 
 `values-rhoai35.yaml` turns on the OpenShift login (`auth.enabled=true`). The first members of
 the access profiles and the source links of the AI hub catalog entries are given at install:
@@ -319,11 +327,12 @@ What the chart creates for the RHOAI 3.5 features:
 
 | Template | Objects |
 |---|---|
-| `templates/maas/` | `ExternalProvider` → `ExternalModel` + `MaaSModelRef` (gpt-oss-120b, llama-scout-17b), `MaaSSubscription` + `MaaSAuthPolicy` (namespace ServiceAccounts), Job `maas-api-key` (mints an `sk-oai-` key into Secret `maas-api-key`) |
+| `templates/maas/` | `ExternalProvider` → `ExternalModel` + `MaaSModelRef` (gpt-oss-120b, llama-scout-17b), `MaaSSubscription` + `MaaSAuthPolicy` (namespace ServiceAccounts), Job `maas-api-key` and CronJob `maas-api-key-check` (keep a valid `sk-oai-` key in Secret `maas-api-key`: a key the gateway refuses, e.g. expired, is replaced and OGX restarted) |
+| `templates/watchdog/` | CronJob `gateway-watchdog`: restarts the MCP gateway (and the MaaS gateway with `gatewayWatchdog.maasGateway=true`) when it stops answering after a cluster restart (Kuadrant wasm plugin not loaded) |
 | `templates/ogx/` | `OGXServer` `ogx` + run config (kv/sql on PostgreSQL, pgvector, S3 files, pypdf, MCP) |
 | `templates/agents/` | `claims-agent`, `tenders-agent`, `postal-agent` (A2A, port 8090) |
 | `templates/mcp-servers/` | 7 `MCPServer` CRs (`/mcp` Streamable HTTP; `/tmp` is an `emptyDir`, the operator mounts the root filesystem read-only), with the AI hub annotations `mcp.opendatahub.io/display-name` / `catalog-server` |
-| `templates/mcp-gateway/` | `Gateway`, `MCPGatewayExtension`, `MCPServerRegistration`s, rate limit |
+| `templates/mcp-gateway/` | `GatewayClass` `openshift-default` (when absent), `Gateway`, `MCPGatewayExtension`, `MCPServerRegistration`s, rate limit |
 | `templates/guardrails/` | `NemoGuardrails` + config (Presidio PII masking incl. French recognizers, self-check input) |
 | `templates/mlflow/` | RoleBinding `mlflow-operator-mlflow-integration`, Job `prompt-sync` |
 | `templates/spiffe/` | `ClusterSPIFFEID` |
@@ -338,17 +347,52 @@ API key bound to the `multi-agents` subscription). MaaS external models are chat
 so **embeddings** (`nomic-embed-text-v1-5`, 768 dims) are served straight from the
 external MaaS.
 
-**Image tags**: `values.yaml` pins the tag of every image of this release, so a fresh install
-deploys the current code. When you rebuild an image, bump its tag in `values.yaml` (or
-`--set backend.image.tag=...`, `agents.<name>.image.tag`, `mcp.<name>.image.tag`,
-`frontend.image.tag`, `dataInit.image.tag`).
+**Image tags**: every image built from this repository uses `global.imageTag` (the tag of the
+chart release, `values.yaml`); the `<component>.image.tag` values are empty. Set one only to pin
+that component (e.g. a hotfix build), and remove it afterwards.
 
-**Upgrades**: use `--reset-then-reuse-values` (`--reuse-values` ignores new chart
-defaults); a tag passed with `--set` stays in the release values and overrides the chart
-default until it is set again. The install and upgrade notes (`helm status`) list the
-remaining manual steps (catalog restart, administrators, sandbox).
-Hook Jobs use `before-hook-creation`, so a Job left by an interrupted upgrade does not
-block the next one.
+**Secrets and settings roll the pods**: the workloads carry a checksum of the chart Secrets and
+ConfigMaps they read (pod annotation, `extraAnnotations` of the `MCPServer`s, env
+`CHART_SECRETS_CHECKSUM` of the `OGXServer` and `NemoGuardrails`, whose CRDs have no pod
+annotation field): a changed key or password restarts them.
+
+**Upgrades**:
+
+```bash
+helm upgrade multi-agents helm/multi-agents -n multi-agents \
+  -f helm/multi-agents/values-rhoai35.yaml --reset-then-reuse-values --timeout 30m
+```
+
+`--reset-then-reuse-values` takes the new chart defaults (`--reuse-values` ignores them) and keeps
+the values given before; a value passed with `--set` stays in the release values until it is set
+again. The install and upgrade notes (`helm status`) list what remains to do (catalog restart,
+administrators, sandbox) and warn about pinned image tags. Hook Jobs use `before-hook-creation`,
+so a Job left by an interrupted upgrade does not block the next one.
+
+**Once, for a release installed before `global.imageTag`** (v3.5.26 and earlier): its values pin
+every image tag (`backend.image.tag=...`), so the upgrade would keep the old images. Take the
+release values, drop the image tags (and the old PII entity lists and the GLiNER registry, which
+only repeated the chart defaults of that time), and upgrade with `--reset-values`. The values hold
+the secrets: they are piped, never written to a file. `dataInit.reembed=true` recomputes the
+embeddings with the v3.5.29 text (nomic prefixes), once:
+
+```bash
+helm get values multi-agents -n multi-agents -o yaml \
+  | podman run --rm -i docker.io/mikefarah/yq:4 \
+      'del(.. | select(tag == "!!map" and has("image")).image.tag) | del(.guardrails.gliner.image.registry, .guardrails.pii)' \
+  | helm upgrade multi-agents helm/multi-agents -n multi-agents --reset-values \
+      -f helm/multi-agents/values-rhoai35.yaml -f - \
+      --set dataInit.reembed=true --timeout 30m
+```
+
+Run the first two commands alone (without the last pipe) to check what remains: the release
+values without any `image.tag` (they print the secrets: a private terminal only). The next
+upgrade sets `--set dataInit.reembed=false` (the notes remind it), otherwise every upgrade
+recomputes the embeddings again.
+
+**MinIO**: the buckets are private (the PDF viewer reads the documents through the backend and
+the OGX Files API, with credentials) and the S3 API has no Route (`minio.route.api.enabled`); the
+bucket Job revokes the anonymous download of older releases.
 
 ---
 
@@ -598,7 +642,7 @@ in the same namespace:
 **Add or change a panel.** Add an entry under `spec.config.panels` (`TimeSeriesChart` or
 `StatChart`, a `PrometheusTimeSeriesQuery` with one of the datasources above) and reference
 it in a `layouts` grid item (`$ref: "#/spec/panels/<key>"`, 24 columns wide), then
-`helm upgrade --reset-then-reuse-values`. Test a query first:
+`helm upgrade ... --reset-then-reuse-values --timeout 30m`. Test a query first:
 
 ```bash
 TQ=$(oc get route thanos-querier -n openshift-monitoring -o jsonpath='{.spec.host}')
@@ -627,7 +671,8 @@ one.
   not under the `/mlflow` UI prefix (404).
 * NeMo's OpenAI client cannot skip TLS verification: with `models.maas.tlsVerify=false`
   (self-signed gateway) the guardrails LLM calls the external MaaS directly.
-* `MCPServer` has no `imagePullPolicy`: bump image tags on rebuilds.
+* `MCPServer` has no `imagePullPolicy`: a rebuild needs a new `global.imageTag` (a rebuilt image
+  under the same tag is not pulled again).
 * Llama via this MaaS turns multi-tool requests into Python-like text calls the
   gateway cannot parse (OGX 500): processing runs one tool per call (guided workflow).
   gpt-oss-120b fails multi-step tool calling through the same MaaS.
@@ -657,3 +702,7 @@ one.
 * After a cluster restart, the DSC can stay `Degraded` on `ogx` although the
   `OGXServer` is healthy (stale status). Any change to the `OGX` component
   (e.g. an annotation) makes the operator re-evaluate it.
+* After a cluster restart, a Gateway API gateway can start before Kuadrant serves its wasm
+  plugin: its requests hang, then 503. The `gateway-watchdog` CronJob (every 5 min) restarts the
+  MCP gateway when it does not answer 401 to an anonymous call; the RHOAI MaaS gateway too with
+  `gatewayWatchdog.maasGateway=true` (a Role in `openshift-ingress`, off by default).

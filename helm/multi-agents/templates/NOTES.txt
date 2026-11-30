@@ -1,6 +1,6 @@
 {{- $ns := include "multi-agents.namespace" . -}}
-{{- $frontend := .Values.frontend.route.host | default (printf "%s.%s" (include "frontend_route_prefix" .) .Values.global.clusterDomain) -}}
-{{- $backend := .Values.backend.route.host | default (printf "%s.%s" (include "backend_route_prefix" .) .Values.global.clusterDomain) -}}
+{{- $frontend := .Values.frontend.route.host | default (printf "%s.%s" (include "frontend_route_prefix" .) (include "multi-agents.clusterDomain" .)) -}}
+{{- $backend := .Values.backend.route.host | default (printf "%s.%s" (include "backend_route_prefix" .) (include "multi-agents.clusterDomain" .)) -}}
 Multi-agents platform {{ .Chart.AppVersion }} — release {{ .Release.Name }}, namespace {{ $ns }}
 
 URLs
@@ -32,7 +32,8 @@ Components
 {{- end }}
 
 Next steps
-  1. Wait for the pods and the post-install Jobs (init-postgres, data-init, prompt-sync, maas-api-key):
+  1. Wait for the pods and the post-install Jobs (create-minio-bucket, maas-api-key, init-postgres,
+     prompt-sync, catalog-reload, data-init; Helm waits for them: use --timeout 30m):
        oc get pods,jobs -n {{ $ns }}
 {{- if .Values.rhoaiCatalog.enabled }}
   2. The OpenShift AI catalog restarts when the agents and MCP servers entries change (Job
@@ -61,5 +62,24 @@ NOTE: the OpenShell sandbox is disabled (mcp.sandbox.enabled=false): claim payou
 computed (compute_payout returns an error instead of the amount). Install the OpenShell gateway
 (openshell/README.md), then upgrade with --set mcp.sandbox.enabled=true.
 {{- end }}
+{{- if eq (toString .Values.dataInit.reembed) "true" }}
 
-Verify: RHOAI-3.5-SETUP.md, section 8. Upgrades: helm upgrade ... --reset-then-reuse-values
+NOTE: dataInit.reembed=true: data-init recomputed every embedding. Set it back to false on the
+next upgrade (--set dataInit.reembed=false), otherwise every upgrade recomputes them again.
+{{- end }}
+{{- $pinned := list }}
+{{- range $path, $img := include "multi-agents.componentImages" . | fromJson }}
+{{- if $img.tag }}{{ $pinned = append $pinned (printf "%s.tag=%s" $path (toString $img.tag)) }}{{ end }}
+{{- if $img.registry }}{{ $pinned = append $pinned (printf "%s.registry=%s" $path $img.registry) }}{{ end }}
+{{- end }}
+{{- if $pinned }}
+
+WARNING: these image values override global.imageTag ({{ .Values.global.imageTag }}) / global.imageRegistry and
+stay in the release values across upgrades (--reset-then-reuse-values keeps them):
+{{- range $pinned }}
+  - {{ . }}
+{{- end }}
+  Remove them once: RHOAI-3.5-SETUP.md, section 7 ("Upgrades").
+{{- end }}
+
+Verify: RHOAI-3.5-SETUP.md, section 8. Upgrades: helm upgrade ... --reset-then-reuse-values --timeout 30m

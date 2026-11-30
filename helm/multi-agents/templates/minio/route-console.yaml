@@ -3,7 +3,7 @@ apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
   name: {{ include "multi-agents.fullname" . }}-minio-console
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ include "multi-agents.namespace" . }}
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio
@@ -11,7 +11,7 @@ spec:
   {{- if .Values.minio.route.console.host }}
   host: {{ .Values.minio.route.console.host }}
   {{- else }}
-  host: minio-console-{{ .Values.global.namespace }}.{{ .Values.global.clusterDomain }}
+  host: minio-console-{{ include "multi-agents.namespace" . }}.{{ include "multi-agents.clusterDomain" . }}
   {{- end }}
   to:
     kind: Service

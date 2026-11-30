@@ -17,7 +17,7 @@ metadata:
     {{- include "multi-agents.labels" . | nindent 4 }}
   namespace: {{ include "multi-agents.namespace" . }}
 spec:
-  backoffLimit: 6
+  backoffLimit: 3          # x PG_WAIT_SECONDS: fails within Helm --timeout 30m with the cause in the logs
   completionMode: NonIndexed
   completions: 1
   parallelism: 1
@@ -34,6 +34,8 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            - name: PG_WAIT_SECONDS       # then the Job fails with the cause (init-pg.sh)
+              value: "300"
           {{- if contains "/" .Values.postgresql.image.repository }}
           image: {{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}
           {{- else }}

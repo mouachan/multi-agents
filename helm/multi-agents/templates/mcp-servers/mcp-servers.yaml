@@ -11,8 +11,12 @@ Every server serves Streamable HTTP on /mcp, legacy SSE on /sse and /health.
 {{- $cfg := index $root.Values.mcp $name }}
 {{- if $cfg.enabled }}
 {{- $server := printf "%s-server" $name }}
-{{- $image := printf "%s/%s:%s" (include "multi-agents.imageRegistry" $root) $cfg.image.repository $cfg.image.tag }}
+{{- $image := include "multi-agents.image" (dict "root" $root "image" $cfg.image) }}
 {{- $probe := $cfg.probe | default dict }}
+{{- /* chart Secrets / ConfigMaps the server reads: a change rolls its pods */}}
+{{- $sources := list $root "/postgresql/secret.yaml" }}
+{{- if eq $name "sandbox" }}{{ $sources = append $sources "/openshell/policy-configmap.yaml" }}{{ end }}
+{{- $checksum := include "multi-agents.checksum" $sources }}
 {{- if $root.Values.mcp.useMCPServerCR }}
 ---
 apiVersion: mcp.x-k8s.io/v1alpha1
@@ -60,6 +64,9 @@ spec:
   extraLabels:
     app: {{ $server }}
     component: mcp-server
+  # Copied by the operator to the pod template: rolls the pods when the Secrets change
+  extraAnnotations:
+    checksum/config: {{ $checksum | quote }}
   runtime:
     replicas: {{ $cfg.replicas }}
     {{- with $cfg.resources }}
@@ -109,6 +116,8 @@ spec:
       labels:
         app: {{ $server }}
         component: mcp-server
+      annotations:
+        checksum/config: {{ $checksum | quote }}
     spec:
       {{- with $cfg.serviceAccountName }}
       serviceAccountName: {{ . }}

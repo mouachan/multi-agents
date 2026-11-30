@@ -69,7 +69,7 @@ spec:
       serviceAccountName: {{ $app }}
       containers:
       - name: agent
-        image: {{ include "multi-agents.imageRegistry" $ }}/{{ $agent.image.repository }}:{{ $agent.image.tag }}
+        image: {{ include "multi-agents.image" (dict "root" $ "image" $agent.image) }}
         imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
         ports:
         - containerPort: 8090

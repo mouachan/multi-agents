@@ -68,7 +68,7 @@ spec:
       serviceAccountName: catalog-reload
       containers:
         - name: reload
-          image: registry.redhat.io/openshift4/ose-cli:latest
+          image: {{ .Values.global.cliImage }}
           env:
             - {name: NS, value: {{ $cat.namespace | quote }}}
             - {name: CHECKSUM, value: {{ $checksum | quote }}}
@@ -78,6 +78,12 @@ spec:
             - |
               set -euo pipefail
               key="multi-agents.io/catalog-checksum"
+              # No AI hub catalog (modelregistry component off, or not deployed yet): the entries
+              # load when it starts, nothing to restart
+              if ! oc get deploy/model-catalog -n "$NS" >/dev/null 2>&1; then
+                echo "WARNING: deployment model-catalog not found in $NS: no catalog restart"
+                exit 0
+              fi
               current=$(oc get deploy/model-catalog -n "$NS" -o jsonpath="{.spec.template.metadata.annotations.multi-agents\.io/catalog-checksum}")
               if [ "$current" = "$CHECKSUM" ]; then
                 echo "Catalog entries unchanged ($CHECKSUM): no restart"

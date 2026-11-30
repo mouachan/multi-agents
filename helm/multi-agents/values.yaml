@@ -3,17 +3,31 @@
 # Global Configuration
 # =============================================================================
 global:
-  # OpenShift cluster domain (replace with your cluster domain)
-  clusterDomain: "apps.cluster-xxxxx.xxxxx.sandboxYYYY.opentlc.com"  # Replace with your cluster domain
+  # Apps domain of the cluster (routes, MaaS gateway URL), e.g. apps.<cluster>.<base-domain>.
+  # Empty = read from the cluster at install/upgrade (config.openshift.io Ingress "cluster").
+  clusterDomain: ""
 
-  # Namespace where all resources will be deployed
-  namespace: multi-agents
+  # Namespace of the resources. Empty = the release namespace (helm -n)
+  namespace: ""
 
   # Image registry for custom images
   imageRegistry: quay.io/mouachan/multi-agents
 
+  # Tag of every image built from this repository (scripts/build-all.sh builds them all with one
+  # tag). A component's image.tag pins that component only: leave them empty so that an upgrade
+  # with --reset-then-reuse-values deploys the tag of the new chart.
+  imageTag: v3.5.29
+
   # Image pull policy
   imagePullPolicy: IfNotPresent
+
+  # oc + curl, for the hook Jobs and the CronJobs of the chart
+  cliImage: registry.redhat.io/openshift4/ose-cli:latest
+
+  # Offline rendering only (helm template without a cluster): skips the operator API checks of
+  # templates/_validate.tpl, and passwords left as placeholders get throwaway values. Never set it
+  # for an install: the checks stop a release whose operators are missing before anything is applied.
+  skipApiChecks: false
 
   proxies:
     HTTP_PROXY: ""
@@ -109,7 +123,11 @@ models:
     callAsUser: true
     # MaaS API key (sk-oai-...) used by OGX and NeMo. Leave empty to let the
     # maas-api-key Job mint one with its ServiceAccount token (expires: keyExpiration).
+    # The Job (every install/upgrade) and the maas-api-key-check CronJob test the key with an
+    # authenticated call and mint a new one when the gateway refuses it (expired, revoked), then
+    # restart the workloads that read it. keyCheckSchedule "" = no CronJob.
     keyExpiration: 90d
+    keyCheckSchedule: "17 3 * * *"
     # Chat models routed through the cluster MaaS (embeddings are not supported by
     # MaaS external models: OGX calls the external MaaS directly for them)
     chatModels:
@@ -166,7 +184,7 @@ mcp:
     replicas: 1
     image:
       repository: ocr-server
-      tag: v3.5.23
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -194,7 +212,7 @@ mcp:
     replicas: 1
     image:
       repository: rag-server
-      tag: v3.5.26
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -215,7 +233,7 @@ mcp:
     replicas: 1
     image:
       repository: claims-server
-      tag: v3.5.23
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -236,7 +254,7 @@ mcp:
     replicas: 1
     image:
       repository: tenders-server
-      tag: v3.5.23
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -257,7 +275,7 @@ mcp:
     replicas: 1
     image:
       repository: postal-server
-      tag: v3.5.23
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -278,7 +296,7 @@ mcp:
     replicas: 1
     image:
       repository: tracking-server
-      tag: v3.5.23
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -302,7 +320,7 @@ mcp:
     replicas: 1
     image:
       repository: sandbox-exec-server
-      tag: v3.5.23
+      tag: ""                         # empty = global.imageTag
     service:
       type: ClusterIP
       port: 8080
@@ -344,7 +362,7 @@ backend:
   # Image
   image:
     repository: backend
-    tag: v3.5.26
+    tag: ""                         # empty = global.imageTag
 
   # Service
   service:
@@ -386,7 +404,7 @@ frontend:
   # Image
   image:
     repository: frontend
-    tag: v3.5.24
+    tag: ""                         # empty = global.imageTag
 
   # Service
   service:
@@ -413,12 +431,15 @@ frontend:
 # Secrets
 # =============================================================================
 secrets:
-  # PostgreSQL passwords
+  # PostgreSQL passwords. Left as placeholders: generated at the first install, then the values
+  # of the existing Secret are kept on every upgrade (the database keeps its first password).
+  # A value passed with --set replaces them.
   postgresPassword: "REPLACE_WITH_PASSWORD"
   postgresAdminPassword: "REPLACE_WITH_ADMIN_PASSWORD"
   ogxDbPassword: "REPLACE_WITH_OGX_DB_PASSWORD"
 
-  # External MaaS API key (ExternalProvider credential + embeddings)
+  # External MaaS API key (ExternalProvider credential + embeddings): required at the first
+  # install (--set secrets.maasExternalApiKey=...), then the existing Secret's key is kept.
   maasExternalApiKey: "REPLACE_WITH_KEY"
   # Cluster MaaS API key (sk-oai-...). Empty = minted by the maas-api-key Job.
   maasApiKey: ""
@@ -439,7 +460,7 @@ minio:
     repository: cgr.dev/chainguard/minio
     tag: "latest-dev@sha256:12706237289ea1df7cf41e84af3251ada57a036838c9b62e7c9a8a76d0092ba5"
 
-  # Root credentials
+  # Root credentials (placeholder: generated once, then kept, like secrets.postgresPassword)
   rootUser: "admin"
   rootPassword: "REPLACE_WITH_MINIO_PASSWORD"
 
@@ -451,8 +472,10 @@ minio:
 
   # Route configuration
   route:
+    # S3 API from outside the cluster. Off: the documents are read through the backend
+    # (OGX Files API, with credentials), the buckets are private.
     api:
-      enabled: true
+      enabled: false
       host: ""
       tls:
         enabled: true
@@ -557,9 +580,12 @@ dataInit:
   enabled: true
   image:
     repository: data-init
-    tag: v3.5.20
+    tag: ""                         # empty = global.imageTag
   documentsArchiveUrl: "https://github.com/mouachan/multi-agents/archive/refs/heads/main.tar.gz"
   forceReinit: "false"
+  # Clear and recompute every embedding (env REEMBED), e.g. after a change of the embedding text
+  # (v3.5.27: nomic task prefixes). Set it for one upgrade, then back to false.
+  reembed: false
   backoffLimit: 6
   activeDeadlineSeconds: 1800
   ttlSecondsAfterFinished: 3600
@@ -606,7 +632,11 @@ guardrails:
     # directions ("Liste les appels d'offres" -> "<PERSON> d'offres", while "Marie Martin"
     # is missed). Structured identifiers are detected reliably (patterns + checksums).
     inputEntities: [EMAIL_ADDRESS, PHONE_NUMBER, IBAN_CODE, CREDIT_CARD, FR_NIR, FR_IBAN, FR_PHONE, FR_PLATE]
-    outputEntities: [EMAIL_ADDRESS, PHONE_NUMBER, IBAN_CODE, CREDIT_CARD, FR_NIR, FR_IBAN, FR_PHONE, FR_PLATE]
+    # Output: no generic PHONE_NUMBER, its recognizer can match other digit runs of the answers
+    # (case numbers, amounts). INTL_PHONE (templates/guardrails/nemo-configmap.yaml) requires "+"
+    # or "00" and a country code; Presidio cannot disable its built-in recognizer, hence the
+    # distinct entity name.
+    outputEntities: [EMAIL_ADDRESS, IBAN_CODE, CREDIT_CARD, FR_NIR, FR_IBAN, FR_PHONE, INTL_PHONE, FR_PLATE]
     scoreThreshold: 0.4
   # GLiNER: the names of people, in French and five other languages, after Presidio (rails
   # "gliner mask pii on input / output"). One CPU pod (guardrails/gliner-server); the model is
@@ -616,10 +646,16 @@ guardrails:
     image:
       registry: ""                         # empty = global.imageRegistry
       repository: gliner-server
-      tag: v3.5.21
+      tag: ""                         # empty = global.imageTag
     model: urchade/gliner_multi_pii-v1     # Apache-2.0; en, fr, de, es, it, pt
     entities: [person]                     # GLiNER labels, masked as [PERSON]
-    threshold: 0.5
+    # Raised from 0.5: fewer common nouns masked as names
+    threshold: 0.65
+    # Words never masked (env IGNORED_WORDS, comma-separated, case-insensitive). Empty = the
+    # server's built-in list (role nouns such as client/assuré/demandeur with their plural,
+    # feminine and unaccented forms, decision values such as rembourser/reexpedier); a list here
+    # replaces it. The server also drops spans without a capitalised token.
+    ignoredWords: []
     modelStorage: 3Gi
     # CPU inference: PyTorch uses `threads` threads, the CPU limit must match (more threads than the
     # quota throttles the pod: 5 s instead of ~1 s for a page of text)
@@ -642,6 +678,10 @@ mcpGateway:
 
   gatewayName: mcp-gateway
   gatewayClassName: openshift-default   # OCP Gateway API controller (Istio-based)
+  # OCP 4.20 has no pre-created openshift-default GatewayClass: the chart creates it when the
+  # cluster has none (an existing one is never taken over), and keeps it on uninstall.
+  createGatewayClass: true
+  gatewayClassController: openshift.io/gateway-controller/v1
   listenerHostname: ""  # default: in-cluster Service FQDN <gatewayName>-<gatewayClassName>.<ns>.svc.cluster.local
   listenerPort: 80
 
@@ -704,6 +744,29 @@ mcpGateway:
     counters: []  # CEL, e.g. "auth.identity.sub" (per-user, requires auth.enabled)
 
 # =============================================================================
+# Gateway watchdog: after a cluster restart, a Gateway API gateway can start before Kuadrant
+# serves its wasm plugin and never recover (requests hang, then 503; the AuthPolicy never
+# answers). A CronJob probes the gateway in-cluster (its Service, not the external load
+# balancer) and restarts its deployment when the expected answer (401 without a token, any
+# answer below 500 without an AuthPolicy) does not come back within timeoutSeconds, 3 times.
+# =============================================================================
+gatewayWatchdog:
+  enabled: true                   # the MCP gateway of this release (mcpGateway.enabled)
+  schedule: "*/5 * * * *"
+  timeoutSeconds: 10
+  # no probe while the gateway container started less than this ago (wasm still loading;
+  # also spaces two restarts)
+  startupGraceSeconds: 300
+  # The RHOAI MaaS gateway too (RHOAI-managed, namespace openshift-ingress): adds a Role there.
+  # Probe: GET https://<maas host>/v1/models without a key -> 401.
+  maasGateway: false
+  maas:
+    namespace: openshift-ingress
+    gatewayName: maas-default-gateway
+    gatewayClassName: data-science-gateway-class   # deployment/Service <gatewayName>-<gatewayClassName>
+    port: 443
+
+# =============================================================================
 # A2A Agents (Autonomous domain agents with Agent-to-Agent protocol)
 # =============================================================================
 agents:
@@ -716,7 +779,7 @@ agents:
     replicas: 1
     image:
       repository: claims-agent
-      tag: v3.5.26
+      tag: ""                         # empty = global.imageTag
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -732,7 +795,7 @@ agents:
     replicas: 1
     image:
       repository: tenders-agent
-      tag: v3.5.26
+      tag: ""                         # empty = global.imageTag
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -748,7 +811,7 @@ agents:
     replicas: 1
     image:
       repository: postal-agent
-      tag: v3.5.26
+      tag: ""                         # empty = global.imageTag
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:

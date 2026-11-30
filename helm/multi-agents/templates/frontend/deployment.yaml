@@ -64,7 +64,7 @@ spec:
           readOnly: true
       {{- end }}
       - name: frontend
-        image: {{ include "multi-agents.imageRegistry" . }}/{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}
+        image: {{ include "multi-agents.image" (dict "root" . "image" .Values.frontend.image) }}
         imagePullPolicy: {{ .Values.global.imagePullPolicy }}
         ports:
         - containerPort: 8080

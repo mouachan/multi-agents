@@ -11,7 +11,7 @@ ocr:
   parameters:
   - name: document_id
     type: string
-    description: The case number (e.g. CLM-2024-0024, AO-2026-IDF-001, RECL-2026-0001)
+    description: The case number (format CLM-YYYY-NNNN, AO-YYYY-NNNN or RECL-YYYY-NNNN)
     required: true
   - name: refresh
     type: boolean
@@ -19,13 +19,14 @@ ocr:
     required: false
 rag:
 - name: retrieve_user_info
-  description: Get a claimant and their ACTIVE insurance contracts (type, coverage amount, key terms such as the
-    franchise, contract text).
+  description: 'Get a claimant and their ACTIVE insurance contracts (type, coverage amount, key terms such as the
+    franchise, contract text). When processing a claim, pass the claim number: the claimant is then the one of
+    that claim.'
   accessType: read_only
   parameters:
   - name: user_id
     type: string
-    description: The claimant's id (e.g. USR026) or a claim number (e.g. CLM-2024-0026)
+    description: The claim number (preferred, format CLM-YYYY-NNNN) or the claimant's id (format USRNNN)
     required: true
   - name: query
     type: string
@@ -42,7 +43,7 @@ rag:
   parameters:
   - name: claim_text
     type: string
-    description: A claim number (e.g. CLM-2024-0026) or the text of a claim
+    description: A claim number (format CLM-YYYY-NNNN) or the text of a claim
     required: true
   - name: claim_type
     type: string
@@ -50,7 +51,7 @@ rag:
     required: false
   - name: top_k
     type: integer
-    description: Maximum number of precedents (default 10)
+    description: Maximum number of precedents (default 5)
     required: false
   - name: min_similarity
     type: number
@@ -79,7 +80,7 @@ rag:
   parameters:
   - name: project_description
     type: string
-    description: A tender number (e.g. AO-2026-IDF-001) or the description of the project
+    description: A tender number (format AO-YYYY-NNNN) or the description of the project
     required: true
   - name: top_k
     type: integer
@@ -92,7 +93,7 @@ rag:
   parameters:
   - name: tender_description
     type: string
-    description: A tender number (e.g. AO-2026-IDF-001) or the description of the tender
+    description: A tender number (format AO-YYYY-NNNN) or the description of the tender
     required: true
   - name: top_k
     type: integer
@@ -105,7 +106,7 @@ rag:
   parameters:
   - name: required_capabilities
     type: string
-    description: A tender number (e.g. AO-2026-IDF-001) or the capabilities needed
+    description: A tender number (format AO-YYYY-NNNN) or the capabilities needed
     required: true
   - name: category
     type: string
@@ -139,7 +140,7 @@ rag:
   parameters:
   - name: reclamation_text
     type: string
-    description: A complaint number (e.g. RECL-2026-0001) or the text of a complaint
+    description: A complaint number (format RECL-YYYY-NNNN) or the text of a complaint
     required: true
   - name: limit
     type: integer
@@ -147,7 +148,8 @@ rag:
     required: false
 claims:
 - name: list_claims
-  description: List insurance claims, the most recent first, with their current decision.
+  description: 'List insurance claims, the most recent first, with their current decision. "matching" is the
+    number of claims with this status (the answer to "how many"); the list holds the most recent ones.'
   accessType: read_only
   parameters:
   - name: status
@@ -165,7 +167,7 @@ claims:
   parameters:
   - name: claim_id
     type: string
-    description: The claim number (e.g. CLM-2024-0001)
+    description: The claim number (format CLM-YYYY-NNNN)
     required: true
 - name: get_claim_documents
   description: Get the documents of a claim with the beginning of their OCR text (empty until ocr_document has read
@@ -174,7 +176,7 @@ claims:
   parameters:
   - name: claim_id
     type: string
-    description: The claim number (e.g. CLM-2024-0001)
+    description: The claim number (format CLM-YYYY-NNNN)
     required: true
 - name: get_claim_statistics
   description: 'Get statistics of the claims: count by status, processing times, current decisions.'
@@ -186,11 +188,19 @@ claims:
   parameters:
   - name: claim_id
     type: string
-    description: The claim number (e.g. CLM-2024-0001)
+    description: The number of the claim being processed (format CLM-YYYY-NNNN)
     required: true
+  - name: contract_number
+    type: string
+    description: 'Optional, leave it out to use the claimant''s active contract of the claim type. Only to check
+      a contract named in the claim (format CNT-YYYY-NNNN): it must be the claimant''s, active and of the claim
+      type (otherwise the result says not covered, with the reason).'
+    required: false
 tenders:
 - name: list_tenders
-  description: List tenders (appels d'offres), the most recent first, with their details and current decision.
+  description: 'List tenders (appels d''offres), the most recent first, with their details and current decision.
+    "matching" is the number of tenders with this status (the answer to "how many"); the list holds the most
+    recent ones.'
   accessType: read_only
   parameters:
   - name: status
@@ -209,7 +219,7 @@ tenders:
   parameters:
   - name: tender_id
     type: string
-    description: The tender number (e.g. AO-2026-IDF-001)
+    description: The tender number (format AO-YYYY-NNNN)
     required: true
 - name: get_tender_documents
   description: Get the documents of a tender with the beginning of their OCR text (empty until ocr_document has
@@ -218,7 +228,7 @@ tenders:
   parameters:
   - name: tender_id
     type: string
-    description: The tender number (e.g. AO-2026-IDF-001)
+    description: The tender number (format AO-YYYY-NNNN)
     required: true
 - name: get_tender_statistics
   description: 'Get statistics of the tenders: count by status, processing times, current decisions.'
@@ -226,7 +236,8 @@ tenders:
   parameters: []
 postal:
 - name: list_reclamations
-  description: List postal complaints, the most recent first, with their current decision.
+  description: 'List postal complaints, the most recent first, with their current decision. "matching" is the
+    number of complaints with this status (the answer to "how many"); the list holds the most recent ones.'
   accessType: read_only
   parameters:
   - name: status
@@ -245,7 +256,7 @@ postal:
   parameters:
   - name: reclamation_id
     type: string
-    description: The complaint number (e.g. RECL-2026-0001)
+    description: The complaint number (format RECL-YYYY-NNNN)
     required: true
 - name: get_reclamation_documents
   description: Get the documents of a postal complaint with the beginning of their OCR text (empty until ocr_document
@@ -254,7 +265,7 @@ postal:
   parameters:
   - name: reclamation_id
     type: string
-    description: The complaint number (e.g. RECL-2026-0001)
+    description: The complaint number (format RECL-YYYY-NNNN)
     required: true
 - name: get_reclamation_statistics
   description: 'Get statistics of the postal complaints: count by status, processing times, current decisions.'
@@ -268,7 +279,7 @@ tracking:
   parameters:
   - name: numero_suivi
     type: string
-    description: The parcel tracking number (e.g. 6C123456789FR)
+    description: The parcel tracking number (format 6C + 9 digits + FR)
     required: true
 sandbox:
 - name: run_python

@@ -45,13 +45,17 @@ spec:
     spec:
       containers:
         - name: gliner
-          image: {{ $g.image.registry | default (include "multi-agents.imageRegistry" .) }}/{{ $g.image.repository }}:{{ $g.image.tag }}
+          image: {{ include "multi-agents.image" (dict "root" . "image" $g.image) }}
           imagePullPolicy: {{ .Values.global.imagePullPolicy }}
           env:
             - name: MODEL_NAME
               value: {{ $g.model | quote }}
             - name: DEFAULT_LABELS
               value: {{ join "," $g.entities | quote }}
+            {{- with $g.ignoredWords }}
+            - name: IGNORED_WORDS            # unset = the server's built-in list
+              value: {{ join "," . | quote }}
+            {{- end }}
             - name: OMP_NUM_THREADS          # PyTorch threads = the CPU limit
               value: {{ $g.threads | quote }}
           ports:

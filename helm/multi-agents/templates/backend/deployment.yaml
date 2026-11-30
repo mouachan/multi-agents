@@ -23,11 +23,12 @@ spec:
         # restart on a change of the settings or the prompt files
         checksum/config: {{ include (print $.Template.BasePath "/backend/configmap.backend-config.yaml") . | sha256sum | trunc 16 }}
         checksum/prompts: {{ .Files.Glob "files/prompts/backend/*" | toString | sha256sum | trunc 16 }}
+        checksum/secrets: {{ include "multi-agents.checksum" (list $ "/postgresql/secret.yaml") }}
     spec:
       serviceAccountName: backend
       containers:
         - name: backend
-          image: {{ include "multi-agents.imageRegistry" . }}/{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}
+          image: {{ include "multi-agents.image" (dict "root" . "image" .Values.backend.image) }}
           imagePullPolicy: {{ .Values.global.imagePullPolicy }}
           ports:
             - containerPort: 8000

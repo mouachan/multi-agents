@@ -1,0 +1,172 @@
+{{- /*
+Gateway watchdog (gatewayWatchdog in values.yaml). After a cluster restart a Gateway API gateway can
+start before Kuadrant serves its wasm plugin and never recover: every request hangs then answers
+503, or the AuthPolicy never answers. The CronJob probes each gateway in-cluster, through its own
+Service (the external load balancer is not involved), and restarts its deployment when the expected
+answer does not come back within timeoutSeconds, three times in a row:
+  - MCP gateway of this release: an MCP initialize request without a token -> 401 with an AuthPolicy
+    (auth.enabled or mcpGateway.auth.enabled), otherwise any answer below 500 (a body that is not an
+    MCP request gets 400 before the AuthPolicy runs);
+  - RHOAI MaaS gateway (gatewayWatchdog.maasGateway): GET https://<maas host>/v1/models without a
+    key -> 401, sent to the gateway Service with the public host name (SNI and Host).
+A gateway whose container started less than startupGraceSeconds ago is left alone (wasm still
+loading, and two restarts are spaced out).
+*/}}
+{{- $w := .Values.gatewayWatchdog }}
+{{- $mcp := and $w.enabled .Values.mcpGateway.enabled }}
+{{- $maas := and $w.enabled $w.maasGateway }}
+{{- if or $mcp $maas }}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $mcpDeploy := printf "%s-%s" .Values.mcpGateway.gatewayName .Values.mcpGateway.gatewayClassName }}
+{{- $maasDeploy := printf "%s-%s" $w.maas.gatewayName $w.maas.gatewayClassName }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gateway-watchdog
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+{{- if $mcp }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gateway-watchdog
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [list]
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [{{ $mcpDeploy }}]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gateway-watchdog
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gateway-watchdog
+subjects:
+- kind: ServiceAccount
+  name: gateway-watchdog
+  namespace: {{ $ns }}
+{{- end }}
+{{- if $maas }}
+---
+# RHOAI-managed gateway: only its deployment may be restarted
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $ns }}-gateway-watchdog
+  namespace: {{ $w.maas.namespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [list]
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [{{ $maasDeploy }}]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $ns }}-gateway-watchdog
+  namespace: {{ $w.maas.namespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $ns }}-gateway-watchdog
+subjects:
+- kind: ServiceAccount
+  name: gateway-watchdog
+  namespace: {{ $ns }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gateway-watchdog
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $w.schedule | quote }}
+  suspend: false             # explicit: a manual `oc patch ... suspend` is undone by the next upgrade
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: gateway-watchdog
+        spec:
+          restartPolicy: Never
+          serviceAccountName: gateway-watchdog
+          containers:
+          - name: watchdog
+            image: {{ .Values.global.cliImage }}
+            env:
+            - {name: TIMEOUT, value: {{ $w.timeoutSeconds | quote }}}
+            - {name: GRACE, value: {{ $w.startupGraceSeconds | quote }}}
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {cpu: 200m, memory: 256Mi}
+            command:
+            - /bin/bash
+            - -c
+            - |
+              set -uo pipefail
+              # probe <label> <namespace> <gateway> <deployment> <expected HTTP codes (regex)> <curl args...>
+              probe() {
+                local label=$1 ns=$2 gateway=$3 deploy=$4 expect=$5; shift 5
+                local started age code attempt
+                started=$(oc get pods -n "$ns" -l "gateway.networking.k8s.io/gateway-name=$gateway" \
+                  -o jsonpath='{range .items[*]}{.status.containerStatuses[0].state.running.startedAt}{"\n"}{end}' | sort | tail -n1)
+                if [ -z "$started" ]; then echo "$label: no running gateway pod, skipped"; return 0; fi
+                age=$(( $(date +%s) - $(date -d "$started" +%s) ))
+                if [ "$age" -lt "$GRACE" ]; then echo "$label: started ${age}s ago, skipped"; return 0; fi
+                for attempt in 1 2 3; do
+                  code=$(curl -sk -o /dev/null -m "$TIMEOUT" -w '%{http_code}' "$@" || true)
+                  if [[ "$code" =~ ^($expect)$ ]]; then echo "$label: HTTP $code, healthy"; return 0; fi
+                  echo "$label: HTTP $code instead of $expect (attempt $attempt)"
+                  sleep 10
+                done
+                echo "$label: no expected answer, restarting deployment/$deploy in $ns"
+                oc rollout restart "deployment/$deploy" -n "$ns"
+              }
+              {{- if $mcp }}
+              {{- $authPolicy := or .Values.auth.enabled (and .Values.mcpGateway.auth.enabled (ne (.Values.mcpGateway.auth.issuerUrl | default "") "")) }}
+              {{- $expect := ternary "401" "[1-4][0-9][0-9]" $authPolicy }}
+              probe "MCP gateway" {{ $ns }} {{ .Values.mcpGateway.gatewayName }} {{ $mcpDeploy }} '{{ $expect }}' \
+                -X POST -H "Host: {{ include "multi-agents.mcpGateway.listenerHostname" . }}" \
+                -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+                -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"gateway-watchdog","version":"1"}}}' \
+                "http://{{ include "multi-agents.mcpGateway.serviceHost" . }}:{{ .Values.mcpGateway.listenerPort }}/mcp"
+              {{- end }}
+              {{- if $maas }}
+              {{- $host := (urlParse (include "multi-agents.maas.gatewayUrl" .)).host }}
+              probe "MaaS gateway" {{ $w.maas.namespace }} {{ $w.maas.gatewayName }} {{ $maasDeploy }} '401' \
+                --connect-to "{{ $host }}:443:{{ $maasDeploy }}.{{ $w.maas.namespace }}.svc.cluster.local:{{ $w.maas.port }}" \
+                "https://{{ $host }}/v1/models"
+              {{- end }}
+{{- end }}

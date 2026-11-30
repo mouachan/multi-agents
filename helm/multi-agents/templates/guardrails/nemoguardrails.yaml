@@ -18,6 +18,10 @@ spec:
       configMaps:
         - {{ .Values.guardrails.name }}-config
   env:
+    # Rolls the pods when the MaaS key Secret changes: the operator only hashes the config
+    # ConfigMap. The minted maas-api-key is handled by its Job (templates/maas/api-key-job.yaml).
+    - name: CHART_SECRETS_CHECKSUM
+      value: {{ include "multi-agents.checksum" (list $ "/ogx/secret.yaml") | quote }}
     # Read by the main model through api_key_env_var (OPENAI_API_KEY alone is ignored)
     - name: MAAS_API_KEY
       valueFrom:

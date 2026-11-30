@@ -20,7 +20,7 @@ spec:
   targetRef:
     group: gateway.networking.k8s.io
     kind: Gateway
-    name: mcp-gateway
+    name: {{ .Values.mcpGateway.gatewayName }}
     sectionName: mcp
   when:
     - predicate: "!request.path.contains('/.well-known')"
@@ -46,7 +46,7 @@ spec:
   targetRef:
     group: gateway.networking.k8s.io
     kind: Gateway
-    name: mcp-gateway
+    name: {{ .Values.mcpGateway.gatewayName }}
     sectionName: mcps
   when:
     - predicate: "request.headers.exists(h, h == 'x-mcp-toolname')"

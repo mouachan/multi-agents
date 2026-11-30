@@ -11,12 +11,13 @@ oc logs <ogx-pod> -n <NAMESPACE> | grep -iE "error|401|403|model"
 # MaaS objects and API key
 oc get externalmodel,maasmodelref -n <NAMESPACE>
 oc get maassubscription,maasauthpolicy -n models-as-a-service
-oc logs job/maas-api-key -n <NAMESPACE>
 oc get secret maas-api-key -n <NAMESPACE>
+oc logs job/maas-api-key -n <NAMESPACE>                       # last install / upgrade (kept until the next one)
+oc get jobs -n <NAMESPACE> | grep maas-api-key-check        # daily check (CronJob), then oc logs job/<name>
 ```
 
 Common causes:
-- **401/403 from the MaaS gateway**: the `maas-api-key` Secret is missing or expired (`models.maas.keyExpiration`), or the `MaaSSubscription` does not list the model.
+- **401/403 from the MaaS gateway**: the `maas-api-key` Secret is missing or expired (`models.maas.keyExpiration`), or the `MaaSSubscription` does not list the model. The Job `maas-api-key` (every install/upgrade) and the CronJob `maas-api-key-check` (daily, `models.maas.keyCheckSchedule`) test the key and mint a new one when the gateway refuses it, then restart OGX (and NeMo when it uses this key). To renew at once: `oc create job --from=cronjob/maas-api-key-check maas-api-key-now -n <NAMESPACE>`. "check inconclusive" in their logs means the gateway did not answer: see *The gateways hang after a cluster restart*.
 - **Embedding errors**: embeddings are served by the external MaaS (`maas-direct` provider) — check `models.external.host` and `secrets.maasExternalApiKey`. The model id must match exactly (`nomic-embed-text-v1-5` with hyphens, not dots).
 - **TLS errors**: with a self-signed MaaS gateway keep `models.maas.tlsVerify: false`.
 - **Every model call fails after about 60 s** (OGX logs `RemoteProtocolError: ... incomplete chunked read`,
@@ -29,8 +30,25 @@ Common causes:
     -d "{\"model\": \"llama-scout-17b\", \"messages\": [{\"role\": \"user\", \"content\": \"Say OK\"}]}"'
   ```
   Fix: a valid key in `secrets.maasExternalApiKey` (`helm upgrade ... --reset-then-reuse-values
-  --set-string secrets.maasExternalApiKey=<key>`); the MaaS gateway takes it at once, OGX and the
-  guardrails read it as an environment variable: `oc rollout restart deploy/ogx deploy/multi-agents-guardrails`.
+  --set-string secrets.maasExternalApiKey=<key> --timeout 30m`); the MaaS gateway takes it at once,
+  and the upgrade restarts OGX and the guardrails, which read it as an environment variable (env
+  `CHART_SECRETS_CHECKSUM` of their CRs).
+
+## The gateways hang after a cluster restart
+
+Every MCP tool call, or every model call, hangs then fails with 503; the gateway pod is
+`Running`. The gateway started before Kuadrant served its wasm plugin and never loaded it. The
+CronJob `gateway-watchdog` (every 5 min) probes the MCP gateway through its Service and restarts
+it when the anonymous call does not get its 401 (any answer below 500 without an AuthPolicy);
+with `gatewayWatchdog.maasGateway=true` it does the same for the RHOAI MaaS gateway in
+`openshift-ingress`. A gateway started less than `gatewayWatchdog.startupGraceSeconds` ago is
+left alone.
+
+```bash
+oc get jobs -n <NAMESPACE> | grep gateway-watchdog       # then oc logs job/<name>
+oc rollout restart deploy/mcp-gateway-openshift-default -n <NAMESPACE>                         # by hand
+oc rollout restart deploy/maas-default-gateway-data-science-gateway-class -n openshift-ingress
+```
 
 ## A2A Agent Calls Fail
 
@@ -110,7 +128,10 @@ Common issues:
 - **403 Forbidden**: Missing `mlflow-integration` RoleBinding — set `mlflow.enabled=true` in Helm values
 - **404 on `/v1/traces` or prompts**: the tracking URI lost its `/mlflow` prefix
 - **RESOURCE_DOES_NOT_EXIST**: the experiment does not exist yet — the backend creates it at startup; check the MLflow connectivity
-- **Connection refused at startup**: MLflow not ready when the backend starts — it retries (5 attempts, 3 s apart)
+- **MLflow not up when the backend or an agent starts** (e.g. after a cluster restart): they keep
+  running untraced and retry the tracing setup in the background (10, 20, 30, 60, 120 s, then every
+  5 min), so traces come back by themselves within minutes. A `oc rollout restart` is only needed if
+  the logs keep saying `MLflow experiment not resolved yet` once MLflow answers.
 
 ## Data Init Fails
 
@@ -124,7 +145,10 @@ podman logs multi-agents-data-init
 ```
 
 Common causes: OGX not healthy yet, the OCR server not started, the vision model unreachable (the
-precedents are read again on the next run).
+precedents are read again on the next run). `helm install/upgrade` failing with `timed out waiting
+for the condition` on a hook: data-init and the catalog restart outlast Helm's 5 min default, use
+`--timeout 30m`. Each `init-postgres` attempt waits 5 min for PostgreSQL, then fails and logs why (pod not
+ready, or a password changed in `postgresql-secret` after the first start).
 
 ## A tool answers `success: false`
 
@@ -143,6 +167,11 @@ oc logs deploy/claims-server -n <NAMESPACE> | grep -B2 -A20 "Tool .* failed"
   (`GUARDRAILS_ENDPOINT` of the MCP server pods); a warning `NeMo masking failed` in their logs means
   the patterns were used instead (names are then not masked).
 * Person names in French free text are not detected by Presidio's English model (known limitation).
+  GLiNER masks them (`guardrails.gliner`, threshold 0.65; role words such as *client* or *assuré*
+  are never masked, `guardrails.gliner.ignoredWords`).
+* Phone numbers in answers: the output rails mask French numbers (`FR_PHONE`) and international
+  ones written with `+` or `00` and a country code (`INTL_PHONE`); other digit runs are left as they
+  are on purpose (case numbers, amounts).
 
 ## A tool is not allowed, or a tool call is refused (MCP Gateway)
 

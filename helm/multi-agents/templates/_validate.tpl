@@ -1,0 +1,109 @@
+{{/*
+Install-time checks, rendered by templates/validate.yaml. They stop helm install / upgrade with
+every problem listed, before anything is applied, instead of a half-deployed release:
+  - values still empty or REPLACE_* placeholders for the enabled features;
+  - the operator APIs of the enabled features (.Capabilities = the API list of the cluster);
+  - the namespaces of other components the chart writes into (lookup, cluster access only).
+Offline rendering (helm template without a cluster) has no operator API: pass
+--set global.skipApiChecks=true, or render against the cluster (--validate, --api-versions).
+helm lint only logs these failures.
+*/}}
+{{- define "multi-agents.validate" -}}
+{{- $v := .Values -}}
+{{- $errors := list -}}
+
+{{- /* ---------------------------------------------------------------- values */}}
+{{- if not (include "multi-agents.clusterDomain" .) -}}
+{{- $errors = append $errors "global.clusterDomain is empty and could not be read from the cluster (config.openshift.io Ingress \"cluster\"): --set global.clusterDomain=<apps-domain>" -}}
+{{- end -}}
+{{- $external := or $v.ogx.enabled $v.models.maas.enabled $v.guardrails.enabled -}}
+{{- if and $external (include "multi-agents.isPlaceholder" $v.models.external.host) -}}
+{{- $errors = append $errors "models.external.host is a placeholder: --set models.external.host=<external-maas-host> (FQDN, used by OGX embeddings, the MaaS ExternalProvider and NeMo)" -}}
+{{- end -}}
+{{- if and $external $v.secrets.create -}}
+{{- $key := include "multi-agents.secretValue" (dict "root" $ "name" "secrets.maasExternalApiKey" "value" $v.secrets.maasExternalApiKey "secret" "maas-external-credentials" "key" "api-key") -}}
+{{- if include "multi-agents.isPlaceholder" $key -}}
+{{- $errors = append $errors "secrets.maasExternalApiKey is a placeholder and no Secret maas-external-credentials holds a key: --set secrets.maasExternalApiKey=<key> at the first install" -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* ---------------------------------------------------------------- operator APIs */}}
+{{- if not $v.global.skipApiChecks -}}
+{{- $required := list (list "route.openshift.io/v1/Route" "OpenShift routes (not an OpenShift cluster? offline render: --set global.skipApiChecks=true)") -}}
+{{- if $v.ogx.enabled -}}
+{{- $required = append $required (list "ogx.io/v1beta1/OGXServer" "OGX: DataScienceCluster component ogx Managed (ogx.enabled)") -}}
+{{- end -}}
+{{- if $v.guardrails.enabled -}}
+{{- $required = append $required (list "trustyai.opendatahub.io/v1alpha1/NemoGuardrails" "NeMo Guardrails: DataScienceCluster component trustyai Managed (guardrails.enabled)") -}}
+{{- end -}}
+{{- $mcpServers := false -}}
+{{- range $n := splitList " " (include "multi-agents.mcp.serverKeys" .) }}{{ if (index $v.mcp $n).enabled }}{{ $mcpServers = true }}{{ end }}{{ end -}}
+{{- if and $mcpServers $v.mcp.useMCPServerCR -}}
+{{- $required = append $required (list "mcp.x-k8s.io/v1alpha1/MCPServer" "MCP lifecycle operator: DataScienceCluster component mcplifecycleoperator Managed (mcp.useMCPServerCR)") -}}
+{{- end -}}
+{{- if $v.mcpGateway.enabled -}}
+{{- $required = append $required (list "gateway.networking.k8s.io/v1/Gateway" "Gateway API (OpenShift 4.19+) (mcpGateway.enabled)") -}}
+{{- $required = append $required (list "mcp.kuadrant.io/v1alpha1/MCPGatewayExtension" "MCP Gateway operator (mcp-gateway, channel preview) (mcpGateway.enabled)") -}}
+{{- $required = append $required (list "mcp.kuadrant.io/v1alpha1/MCPServerRegistration" "MCP Gateway operator (mcpGateway.enabled)") -}}
+{{- if or $v.auth.enabled $v.mcpGateway.rateLimit.enabled $v.mcpGateway.auth.enabled -}}
+{{- $required = append $required (list "kuadrant.io/v1/AuthPolicy" "Red Hat Connectivity Link (Kuadrant CR in kuadrant-system) (auth.enabled / mcpGateway.auth / mcpGateway.rateLimit)") -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.auth.enabled -}}
+{{- $required = append $required (list "user.openshift.io/v1/Group" "OpenShift groups (auth.enabled)") -}}
+{{- end -}}
+{{- if $v.models.maas.enabled -}}
+{{- range $kind := list "ExternalProvider" "ExternalModel" }}
+{{- $required = append $required (list (printf "inference.opendatahub.io/v1alpha1/%s" $kind) "Models-as-a-Service external models: DataScienceCluster aigateway.modelsAsAService Managed (models.maas.enabled)") -}}
+{{- end -}}
+{{- range $kind := list "MaaSModelRef" "MaaSSubscription" "MaaSAuthPolicy" }}
+{{- $required = append $required (list (printf "maas.opendatahub.io/v1alpha1/%s" $kind) "Models-as-a-Service: DataScienceCluster aigateway.modelsAsAService Managed (models.maas.enabled)") -}}
+{{- end -}}
+{{- end -}}
+{{- if and $v.spiffe.enabled $v.spiffe.clusterSPIFFEID.create -}}
+{{- $required = append $required (list "spire.spiffe.io/v1alpha1/ClusterSPIFFEID" "Zero Trust Workload Identity Manager and its SpireServer (spiffe.enabled)") -}}
+{{- end -}}
+{{- if $v.observability.enabled -}}
+{{- $required = append $required (list "perses.dev/v1alpha2/PersesDashboard" "Cluster Observability Operator with DSCI monitoring Managed (observability.enabled)") -}}
+{{- end -}}
+{{- range $r := $required -}}
+{{- if not ($.Capabilities.APIVersions.Has (first $r)) -}}
+{{- $errors = append $errors (printf "API %s missing: %s" (first $r) (last $r)) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* ------------------------------------------- objects of other components (cluster access) */}}
+{{- if include "multi-agents.online" . -}}
+{{- $namespaces := dict -}}
+{{- if $v.rhoaiCatalog.enabled -}}
+{{- $_ := set $namespaces $v.rhoaiCatalog.namespace "AI hub catalog: DataScienceCluster modelregistry Managed, or rhoaiCatalog.enabled=false" -}}
+{{- if $v.rhoaiCatalog.playground.enabled -}}
+{{- $_ := set $namespaces $v.rhoaiCatalog.playground.namespace "Gen AI playground: RHOAI dashboard, or rhoaiCatalog.playground.enabled=false" -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.observability.enabled -}}
+{{- $_ := set $namespaces $v.observability.monitoringNamespace "RHOAI monitoring: DSCI monitoring Managed, or observability.enabled=false" -}}
+{{- end -}}
+{{- if $v.models.maas.enabled -}}
+{{- $_ := set $namespaces $v.models.maas.namespace "Models-as-a-Service subscriptions: aigateway.modelsAsAService Managed, or models.maas.enabled=false" -}}
+{{- end -}}
+{{- if and $v.gatewayWatchdog.enabled $v.gatewayWatchdog.maasGateway -}}
+{{- $_ := set $namespaces $v.gatewayWatchdog.maas.namespace "MaaS gateway watchdog (gatewayWatchdog.maasGateway)" -}}
+{{- end -}}
+{{- range $name, $why := $namespaces -}}
+{{- if not (lookup "v1" "Namespace" "" $name) -}}
+{{- $errors = append $errors (printf "namespace %s does not exist: %s" $name $why) -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.spiffe.enabled -}}
+{{- if not (lookup "storage.k8s.io/v1" "CSIDriver" "" $v.spiffe.csiDriver) -}}
+{{- $errors = append $errors (printf "CSIDriver %s missing: ZTWIM SpiffeCSIDriver \"cluster\" (spiffe.enabled); the agents and the backend would never start" $v.spiffe.csiDriver) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- if $errors -}}
+{{- fail (printf "\n\nmulti-agents %s: cannot install the release (templates/_validate.tpl):\n  - %s\n" (toString $v.global.imageTag) (join "\n  - " $errors)) -}}
+{{- end -}}
+{{- end -}}

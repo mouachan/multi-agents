@@ -18,7 +18,7 @@ spec:
   {{- if .Values.frontend.route.host }}
   host: {{ .Values.frontend.route.host }}
   {{- else }}
-  host: {{ include "frontend_route_prefix" . }}.{{ .Values.global.clusterDomain }}
+  host: {{ include "frontend_route_prefix" . }}.{{ include "multi-agents.clusterDomain" . }}
   {{- end }}
   to:
     kind: Service

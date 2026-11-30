@@ -3,12 +3,15 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "multi-agents.fullname" . }}-minio
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ include "multi-agents.namespace" . }}
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio
 spec:
   replicas: 1
+  strategy:
+    type: Recreate          # the data volume is ReadWriteOnce: a rolling update would never start
+    rollingUpdate: null     # drops the defaults of the previous RollingUpdate on upgrade (rejected with Recreate)
   selector:
     matchLabels:
       {{- include "multi-agents.selectorLabels" . | nindent 6 }}
@@ -18,6 +21,9 @@ spec:
       labels:
         {{- include "multi-agents.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: minio
+      annotations:
+        # restart on a change of the root credentials
+        checksum/secret: {{ include "multi-agents.checksum" (list $ "/minio/secret.yaml") }}
     spec:
       containers:
         - name: minio

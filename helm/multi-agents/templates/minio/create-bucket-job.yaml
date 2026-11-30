@@ -4,19 +4,20 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: {{ include "multi-agents.fullname" . }}-create-minio-bucket
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ include "multi-agents.namespace" . }}
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio-setup
   annotations:
-    # Helm hooks - run after MinIO is deployed
+    # Helm hooks: first of the application hooks (MinIO is a regular Deployment, already
+    # applied), so the OGX Files API bucket exists before OGX and data-init need it
     "helm.sh/hook": post-install,post-upgrade
-    "helm.sh/hook-weight": "15"
+    "helm.sh/hook-weight": "-20"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
     # ArgoCD GitOps
     "argocd.argoproj.io/hook": PostSync
     "argocd.argoproj.io/hook-delete-policy": HookSucceeded
-    "argocd.argoproj.io/sync-wave": "15"
+    "argocd.argoproj.io/sync-wave": "-20"
 spec:
   backoffLimit: 10
   template:
@@ -75,7 +76,9 @@ spec:
                   echo "Bucket '$BUCKET_NAME' created"
                 fi
 
-                mc anonymous set download minio/$BUCKET_NAME || true
+                # Private: the documents are read through the backend (OGX Files API with
+                # credentials); also revokes the anonymous download of older releases
+                mc anonymous set none minio/$BUCKET_NAME
               done
 
               echo "=== MinIO bucket setup completed ==="

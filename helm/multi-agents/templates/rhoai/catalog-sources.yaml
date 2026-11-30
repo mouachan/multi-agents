@@ -1,6 +1,5 @@
 {{- if .Values.rhoaiCatalog.enabled }}
 {{- $ns := include "multi-agents.namespace" . }}
-{{- $registry := include "multi-agents.imageRegistry" . }}
 {{- $cat := .Values.rhoaiCatalog }}
 {{- $appLogo := .Files.Get "files/branding/logo.svg" }}
 {{- $mcpTools := .Files.Get "files/catalog/mcp-tools.yaml" | fromYaml }}
@@ -29,7 +28,7 @@ redHatSupported, partnerSupported and communitySupported.
 {{- $tools := index $mcpTools $name | default list }}
 {{- $readOnly := true }}
 {{- range $tools }}{{ if ne .accessType "read_only" }}{{ $readOnly = false }}{{ end }}{{ end }}
-{{- $image := printf "%s/%s:%s" $registry $cfg.image.repository $cfg.image.tag }}
+{{- $image := include "multi-agents.image" (dict "root" $ "image" $cfg.image) }}
 {{- $logo := $.Files.Get (printf "files/branding/mcp/%s.svg" $name) | default $appLogo }}
 {{- $readme := printf "%s\n\n%s\n" ($.Files.Get (printf "files/catalog/mcp/%s.md" $name) | trim)
       (include "multi-agents.catalog.mcpReadme" (dict "root" $ "name" $name "cfg" $cfg "tools" $tools "readOnly" $readOnly "image" $image)) }}
@@ -75,7 +74,7 @@ redHatSupported, partnerSupported and communitySupported.
       "logo" (printf "data:image/svg+xml;base64,%s" ($logo | b64enc))
       "env" (list)
       "readme" $readme
-      "artifacts" (list (dict "uri" (printf "oci://%s/%s:%s" $registry $img.repository $img.tag)))
+      "artifacts" (list (dict "uri" (printf "oci://%s" (include "multi-agents.image" (dict "root" $ "image" $img)))))
       "customProperties" (merge (dict
           "agent_card_url" (dict "metadataType" "MetadataStringValue" "string_value" $card)
           "skills" (dict "metadataType" "MetadataStringValue" "string_value" (join ", " $a.skills))

@@ -36,7 +36,7 @@ spec:
       serviceAccountName: prompt-sync
       containers:
       - name: prompt-sync
-        image: {{ include "multi-agents.imageRegistry" . }}/{{ .Values.agents.claims.image.repository }}:{{ .Values.agents.claims.image.tag }}
+        image: {{ include "multi-agents.image" (dict "root" . "image" .Values.agents.claims.image) }}
         imagePullPolicy: {{ .Values.global.imagePullPolicy }}
         command: ["python", "-m", "shared.prompt_sync"]
         env:
