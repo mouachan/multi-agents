@@ -213,7 +213,7 @@ def show_result(domain, scenes):
     link = p.get_by_role("link", name=re.compile(r"Trace of the processing in MLflow", re.I))
     if link.count():
         info[f"{domain}_mlflow_url"] = link.first.get_attribute("href")
-    to_top(p, p.get_by_role("heading", name="Decision", exact=True).first)   # the review reasons above are French
+    to_top(p, p.get_by_role("heading", name="Decision", exact=True).first)   # the review panel is filmed in "review"
     p.wait_for_timeout(1200)
     s.mark("decided")
     glide(p, p.get_by_text("Agent recommendation").first, steps=20)
@@ -250,7 +250,7 @@ def open_case(p, domain, number):
 
 
 def to_top(p, loc, margin=70):
-    """Brings `loc` to the top of the scrolling area (the French review reasons stay above, off screen)."""
+    """Brings `loc` to the top of the scrolling area."""
     loc.evaluate("el => el.scrollIntoView({block: 'start'})")
     p.wait_for_timeout(300)
     wheel(p, -margin, steps=4, pause=20)
@@ -266,6 +266,7 @@ def result_only(ctx, domain, number):
     p.wait_for_timeout(1200)
     s.mark("decided")
     s.shot("decision")
+    info[f"{domain}_review"] = p.get_by_text("Manual review required").count() > 0
     info[f"{domain}_recommendation"] = p.get_by_text("Agent recommendation").first.evaluate(
         "el => el.parentElement.innerText.slice(0, 120)")
     glide(p, p.get_by_text("Agent recommendation").first, steps=20)
@@ -283,10 +284,19 @@ def result_only(ctx, domain, number):
 
 @safe
 def review_direct(ctx, domain, number):
-    """The human review of a case, from its page: question, answer, decision (English only on screen)."""
+    """The human review of a case, from its page: the agent's brief (why it hands the case over, what to
+    check), a question to the agent and its answer, the decision."""
     s = Scene(ctx, "review")
     p = s.page
     open_case(p, domain, number)
+    to_top(p, p.get_by_text("1. Why the agent needs you").first, margin=0)
+    p.wait_for_timeout(1500)
+    s.mark("brief")
+    s.shot("brief")
+    for label in ("Its reasons", "Points to check"):
+        loc = p.get_by_text(label, exact=True).first
+        if loc.count():
+            glide(p, loc, steps=18, pause=2400)
     to_top(p, p.get_by_text("2. Ask the agent").first, margin=0)
     p.wait_for_timeout(1500)
     s.mark("case_open")
@@ -322,7 +332,7 @@ def review_direct(ctx, domain, number):
     s.shot("confirm")
     click(p, p.get_by_role("button", name="Decide", exact=True).last)
     s.mark("confirmed")
-    p.wait_for_timeout(2700)                         # then the page goes back to the top (French reasons)
+    p.wait_for_timeout(2700)
     s.mark("end")
     s.shot("decided")
     s.close()

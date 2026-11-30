@@ -20,7 +20,8 @@ usage: demo-video.sh <command>
   voice [voice] [speed]      generate the voice-over (default: af_sarah 1.0)
   merge <base> <retake>:<scene>,...   use the scenes of a retake (paths under /work/out)
   plan                       print the montage plan, its duration and the YouTube chapters
-  montage                    build out/multi-agents-demo.mp4 (with the voice-over if out/voice exists)
+  montage                    build out/multi-agents-demo.mp4 with the voice-over (if out/voice exists),
+                             or out/multi-agents-demo-silent.mp4 with NO_VOICE=1 (trade show screens)
   clean                      remove the tools image and the model cache volume
 EOF
 }
@@ -45,16 +46,18 @@ case "${1:-}" in
     ;;
   plan|montage)
     voice=()
+    name=multi-agents-demo-silent.mp4              # trade show screens: music only, captions say it all
     if [ "${NO_VOICE:-}" != "1" ] && [ -f "${OUT_DIR}/voice/narration.json" ]; then
       voice=(-e VOICE_JSON=/work/out/voice/narration.json)
+      name=multi-agents-demo.mp4
     fi
     if [ "$1" = "plan" ]; then
       run -e REC -e BUILD -e RUN_TIME ${voice[@]+"${voice[@]}"} "${IMAGE}" python3 /opt/demo-video/montage.py --plan
     else
-      run -e REC -e BUILD -e RUN_TIME ${voice[@]+"${voice[@]}"} "${IMAGE}" sh -c \
+      run -e REC -e BUILD -e RUN_TIME -e NAME="${name}" ${voice[@]+"${voice[@]}"} "${IMAGE}" sh -c \
         'python3 /opt/demo-video/montage.py && sh "${BUILD:-/work/out/build}/montage.sh" \
-         && cp "${BUILD:-/work/out/build}/final.mp4" /work/out/multi-agents-demo.mp4'
-      echo "video: ${OUT_DIR}/multi-agents-demo.mp4"
+         && cp "${BUILD:-/work/out/build}/final.mp4" "/work/out/${NAME}"'
+      echo "video: ${OUT_DIR}/${name}"
     fi
     ;;
   clean)
