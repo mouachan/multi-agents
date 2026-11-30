@@ -373,6 +373,7 @@ services:
       OGX_ENDPOINT: http://ogx:8321
       EMBEDDING_MODEL: maas/${MAAS_EMBEDDING_MODEL:-nomic-embed-text-v1-5}
       FORCE_REINIT: ${FORCE_REINIT:-false}
+      REEMBED: ${REEMBED:-false}             # true once: recompute every embedding (nomic prefixes)
       OCR_SERVER_URL: http://ocr-server:8080
     volumes:
       - ./documents:/documents:ro

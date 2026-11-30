@@ -15,6 +15,10 @@ Environment variables:
     OGX_ENDPOINT: OGX API URL (default: http://ogx-service:8321)
     OCR_SERVER_URL: OCR MCP server URL (default: http://ocr-server:8080)
     DOCUMENTS_ARCHIVE_URL: URL of the tar.gz archive containing PDFs
+    EMBEDDING_MODEL: OGX embedding model (no embeddings without it)
+    FORCE_REINIT: true to process the documents again from scratch (upload, OCR, decisions)
+    REEMBED: true to compute every embedding again, OCR texts kept (after a change of the embedded
+        texts or of the model); set it for one run
     POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DATABASE, POSTGRES_USER, POSTGRES_PASSWORD
 """
 
@@ -48,6 +52,8 @@ OGX_ENDPOINT = os.getenv("OGX_ENDPOINT", "http://ogx-service:8321")
 OCR_SERVER_URL = os.getenv("OCR_SERVER_URL", "http://ocr-server:8080")
 DOCUMENTS_ARCHIVE_URL = os.getenv("DOCUMENTS_ARCHIVE_URL", "")
 FORCE_REINIT = os.getenv("FORCE_REINIT", "false").lower() == "true"
+REEMBED = os.getenv("REEMBED", "false").lower() == "true"
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "")
 
 PG_HOST = os.getenv("POSTGRES_HOST", "postgresql")
 PG_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
@@ -526,11 +532,14 @@ def save_precedent_decision(d: dict, number: str, decision: dict) -> None:
             return
         cur.execute(f"""
             INSERT INTO {d['decisions']} ({d['fk']}, initial_decision, initial_confidence, initial_reasoning,
-                initial_decided_at, decision, confidence, reasoning, decided_at, requires_manual_review)
+                initial_decided_at, decision, confidence, reasoning, decided_at, requires_manual_review,
+                metadata)
             VALUES (%(id)s, %(value)s, %(confidence)s, %(reasoning)s, NOW(),
-                    %(value)s, %(confidence)s, %(reasoning)s, NOW(), %(review)s)""",
+                    %(value)s, %(confidence)s, %(reasoning)s, NOW(), %(review)s, %(meta)s)""",
             {"id": row[0], "value": value, "confidence": decision["confidence"],
-             "reasoning": decision["reasoning"], "review": value == d["review"]})
+             "reasoning": decision["reasoning"], "review": value == d["review"],
+             # the English reasoning, as the backend keeps it for an agent's decision (shown in English)
+             "meta": json.dumps({"reasoning_en": decision["reasoning_en"]} if decision.get("reasoning_en") else {})})
         cur.execute(f"UPDATE {d['table']} SET status = %s, processed_at = NOW() WHERE id = %s",
                     (d["statuses"][value], row[0]))
         logger.info(f"  Decision {number}: {value}")
@@ -542,8 +551,9 @@ def save_precedent_decision(d: dict, number: str, decision: dict) -> None:
 # Catch-up: precedent OCR texts and embeddings (also run on initialized data)
 # ============================================================================
 
-# Text embedded for each table searched by the RAG tools (rag_server); the MCP servers
-# embed the first 2000 characters of a document's OCR text with the same model.
+# Text embedded for each table searched by the RAG tools (rag_server), cut to EMBED_MAX_CHARS and
+# written "search_document: <text>" (nomic-embed-text task prefix); the MCP servers embed the searched
+# texts as "search_query: <text>" (backend/mcp_servers/shared/ogx.py), with the same model and length.
 EMBEDDING_SOURCES = {
     "company_references": "concat_ws(E'\\n', project_name, nature_travaux, maitre_ouvrage, region, description)",
     "historical_tenders": "concat_ws(E'\\n', nature_travaux, maitre_ouvrage, region, description, raison_resultat)",
@@ -551,12 +561,16 @@ EMBEDDING_SOURCES = {
     "knowledge_base": "concat_ws(E'\\n\\n', title, content)",
     "courrier_knowledge_base": "concat_ws(E'\\n\\n', title, content)",
     "user_contracts": "concat_ws(E'\\n', contract_type, full_text)",
-    "claim_documents": "raw_ocr_text",
+    # the English description of the claim first, then its French document: an English search finds
+    # the French precedents (backend/app/services/embeddings.py does the same; nothing without OCR text)
+    "claim_documents": "COALESCE((SELECT c.metadata->>'description_en' || E'\\n\\n' FROM claims c "
+                       "WHERE c.id = claim_documents.claim_id), '') || NULLIF(raw_ocr_text, '')",
     "tender_documents": "raw_ocr_text",
     "reclamation_documents": "raw_ocr_text",
 }
 EMBED_BATCH = 16  # the MaaS rejects large embedding batches (413)
 EMBED_MAX_CHARS = 2000
+DOCUMENT_PREFIX = "search_document: "
 OCR_CONCURRENCY = 3
 
 
@@ -598,10 +612,23 @@ async def ocr_precedents(numbers: list):
     await asyncio.gather(*(ocr(n) for n in numbers))
 
 
+def clear_embeddings():
+    """REEMBED: the vectors of every searched table are removed, for backfill_embeddings to compute
+    them all again. If the model fails half-way, the next run of data-init fills the missing ones."""
+    conn = get_pg_conn()
+    conn.autocommit = True
+    try:
+        cur = conn.cursor()
+        for table in EMBEDDING_SOURCES:
+            cur.execute(f"UPDATE {table} SET embedding = NULL WHERE embedding IS NOT NULL")
+            logger.info(f"  {table}: {cur.rowcount} embeddings cleared")
+    finally:
+        conn.close()
+
+
 async def backfill_embeddings():
     """Embed every RAG row that has text but no embedding (idempotent)."""
-    model = os.getenv("EMBEDDING_MODEL", "")
-    if not model:
+    if not EMBEDDING_MODEL:
         logger.warning("EMBEDDING_MODEL is not set: embeddings not generated")
         return
     conn = get_pg_conn()
@@ -622,7 +649,7 @@ async def backfill_embeddings():
                     try:
                         resp = await client.post(
                             f"{OGX_ENDPOINT}/v1/embeddings",
-                            json={"model": model, "input": [text.strip() for _, text in batch]},
+                            json={"model": EMBEDDING_MODEL, "input": [DOCUMENT_PREFIX + text.strip() for _, text in batch]},
                         )
                         resp.raise_for_status()
                         vectors = [d["embedding"] for d in sorted(resp.json()["data"], key=lambda d: d["index"])]
@@ -641,13 +668,49 @@ async def backfill_embeddings():
         conn.close()
 
 
+def translate_precedents() -> None:
+    """Give the installation decisions of the precedents their English reasoning when they lack it
+    (databases initialized before reasoning_en existed). The admin reset keeps it afterwards."""
+    conn = get_pg_conn()
+    conn.autocommit = True
+    updated = 0
+    try:
+        cur = conn.cursor()
+        for domain, decisions in (("claims", CLAIM_DECISIONS), ("tenders", TENDER_DECISIONS),
+                                  ("reclamations", RECLAMATION_DECISIONS)):
+            d = PRECEDENT_DOMAINS[domain]
+            for decision in decisions:
+                if not decision.get("reasoning_en"):
+                    continue
+                cur.execute(f"""
+                    UPDATE {d['decisions']} t
+                    SET metadata = COALESCE(t.metadata, '{{}}'::jsonb)
+                                   || jsonb_build_object('reasoning_en', %(en)s::text)
+                    FROM {d['table']} c
+                    WHERE t.{d['fk']} = c.id AND c.{d['number']} = %(number)s
+                      AND t.initial_reasoning = %(fr)s
+                      AND NOT (COALESCE(t.metadata, '{{}}'::jsonb) ? 'reasoning_en')""",
+                    {"en": decision["reasoning_en"], "fr": decision["reasoning"], "number": decision[d["number"]]})
+                updated += cur.rowcount
+    except Exception as e:      # a missing translation must not fail the installation
+        logger.warning(f"English reasonings of the precedents not added: {e}")
+    finally:
+        conn.close()
+    if updated:
+        logger.info(f"English reasoning added to {updated} precedent decisions")
+
+
 async def catch_up():
-    """Complete an existing initialization: OCR of the precedents, then embeddings."""
+    """Complete an existing initialization: OCR of the precedents, English reasonings, then embeddings."""
+    translate_precedents()
     missing = precedents_without_ocr()
     if missing:
         logger.info(f"{len(missing)} precedents have no OCR text: {', '.join(missing)}")
         await wait_for_mcp_servers()
         await ocr_precedents(missing)
+    if REEMBED and EMBEDDING_MODEL:
+        logger.info("REEMBED: clearing every embedding, to compute them again...")
+        clear_embeddings()
     logger.info("Generating missing embeddings...")
     await backfill_embeddings()
 

@@ -47,7 +47,7 @@ async def ocr_document(document_id: str, refresh: bool = False) -> Dict[str, Any
     The text is kept: reading the same document again returns it at once.
 
     Args:
-        document_id: The case number (e.g. CLM-2024-0024, AO-2026-IDF-001, RECL-2026-0001)
+        document_id: The case number (format CLM-YYYY-NNNN, AO-YYYY-NNNN or RECL-YYYY-NNNN)
         refresh: true to read the document again even if it was already read
     """
     number = required(document_id, "document_id")

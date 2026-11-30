@@ -68,20 +68,28 @@ def by_similarity(column: str = "embedding") -> str:
 
 # ---------------------------------------------------------------------------------- claims
 
+CONTRACT_NUMBER = re.compile(r"CNT-\d{4}-\d{4}")
+
+
 @tool(mcp)
 async def retrieve_user_info(user_id: str, query: str = "", top_k: int = 5) -> Dict[str, Any]:
     """
     Get a claimant and their ACTIVE insurance contracts (type, coverage amount, key terms such as
-    the franchise, contract text).
+    the franchise, contract text). When processing a claim, pass the claim number: the claimant
+    is then the one of that claim.
 
     Args:
-        user_id: The claimant's id (e.g. USR026) or a claim number (e.g. CLM-2024-0026)
+        user_id: The claim number (preferred, format CLM-YYYY-NNNN) or the claimant's id (format USRNNN)
         query: Optional text to rank the contracts by relevance (e.g. "water damage")
         top_k: Maximum number of contracts (default 5)
+
+    Returns: user_id, claim_number (when called with one), user_info, contracts, total_contracts
     """
-    user_id = required(user_id, "user_id")
-    if domain_of(user_id) is CLAIMS:
-        user_id = (await find_case(CLAIMS, user_id))["user_id"]
+    reference = required(user_id, "user_id")
+    claim = await find_case(CLAIMS, reference) if domain_of(reference) is CLAIMS else None
+    # the claimant and the claim are returned: the backend checks they are those of the case processed
+    identity = {"user_id": claim["user_id"], "claim_number": claim["number"]} if claim else {"user_id": reference}
+    user_id = identity["user_id"]
     users = await fetch_all("SELECT user_id, full_name, email, phone_number, address, date_of_birth "
                             "FROM users WHERE user_id = :user", user=user_id)
     if not users:
@@ -96,7 +104,7 @@ async def retrieve_user_info(user_id: str, query: str = "", top_k: int = 5) -> D
     else:
         contracts = await fetch_all(f"SELECT {columns} FROM user_contracts WHERE user_id = :user AND is_active "
                                     "ORDER BY contract_type LIMIT :limit", user=user_id, limit=limit)
-    return {"user_info": users[0], "contracts": contracts, "total_contracts": len(contracts)}
+    return {**identity, "user_info": users[0], "contracts": contracts, "total_contracts": len(contracts)}
 
 
 @tool(mcp)
@@ -107,7 +115,7 @@ async def retrieve_similar_claims(claim_text: str, claim_type: Optional[str] = N
     reasoning. With a claim number, the precedents are of the same claim type.
 
     Args:
-        claim_text: A claim number (e.g. CLM-2024-0026) or the text of a claim
+        claim_text: A claim number (format CLM-YYYY-NNNN) or the text of a claim
         claim_type: Optional claim type filter (Auto, Home, Medical, Life)
         top_k: Maximum number of precedents (default 5)
         min_similarity: Minimum similarity, 0.0 to 1.0 (default 0.5)
@@ -128,6 +136,10 @@ async def retrieve_similar_claims(claim_text: str, claim_type: Optional[str] = N
         {by_similarity('doc.embedding')} LIMIT :limit""",
         text, type=claim_type, current=current,
         min_similarity=min(max(min_similarity, 0.0), 1.0), limit=min(max(top_k, 1), 100))
+    for precedent in precedents:
+        # the contracts of other claimants: the model once took one for the claimant's own
+        if precedent["reasoning"]:
+            precedent["reasoning"] = CONTRACT_NUMBER.sub("[contract]", precedent["reasoning"])
     return {"similar_claims": precedents, "total_found": len(precedents), "claim_type": claim_type}
 
 
@@ -158,7 +170,7 @@ async def retrieve_similar_references(project_description: str, top_k: int = 5) 
     amount, region.
 
     Args:
-        project_description: A tender number (e.g. AO-2026-IDF-001) or the description of the project
+        project_description: A tender number (format AO-YYYY-NNNN) or the description of the project
         top_k: Maximum number of references (default 5)
     """
     text, _ = await _search_text(project_description, "project_description")
@@ -177,7 +189,7 @@ async def retrieve_historical_tenders(tender_description: str, top_k: int = 5) -
     technical and price marks, and the win rate among them.
 
     Args:
-        tender_description: A tender number (e.g. AO-2026-IDF-001) or the description of the tender
+        tender_description: A tender number (format AO-YYYY-NNNN) or the description of the tender
         top_k: Maximum number of past tenders (default 5)
     """
     text, _ = await _search_text(tender_description, "tender_description")
@@ -199,7 +211,7 @@ async def retrieve_capabilities(required_capabilities: str, category: Optional[s
     validity, region and availability.
 
     Args:
-        required_capabilities: A tender number (e.g. AO-2026-IDF-001) or the capabilities needed
+        required_capabilities: A tender number (format AO-YYYY-NNNN) or the capabilities needed
         category: Optional, ONE category to keep: certification, materiel or personnel (leave it out
             to search them all)
         top_k: Maximum number of capabilities (default 10)
@@ -241,7 +253,7 @@ async def retrieve_similar_reclamations(reclamation_text: str, limit: int = 5) -
     Find past postal complaints similar to a complaint (precedents), with their decision.
 
     Args:
-        reclamation_text: A complaint number (e.g. RECL-2026-0001) or the text of a complaint
+        reclamation_text: A complaint number (format RECL-YYYY-NNNN) or the text of a complaint
         limit: Maximum number of precedents (default 5)
     """
     text, current = await _search_text(reclamation_text, "reclamation_text")

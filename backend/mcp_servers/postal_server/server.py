@@ -35,7 +35,7 @@ async def get_reclamation(reclamation_id: str) -> Dict[str, Any]:
     If has_document is true, ocr_document(document_id=<complaint number>) reads its document.
 
     Args:
-        reclamation_id: The complaint number (e.g. RECL-2026-0001)
+        reclamation_id: The complaint number (format RECL-YYYY-NNNN)
     """
     result = await get_case(COMPLAINTS, reclamation_id)
     result["tracking_events"] = await fetch_all("""
@@ -52,7 +52,7 @@ async def get_reclamation_documents(reclamation_id: str) -> Dict[str, Any]:
     ocr_document has read them).
 
     Args:
-        reclamation_id: The complaint number (e.g. RECL-2026-0001)
+        reclamation_id: The complaint number (format RECL-YYYY-NNNN)
     """
     return await case_documents(COMPLAINTS, reclamation_id)
 

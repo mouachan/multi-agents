@@ -14,11 +14,15 @@ NeMo replaces each entity by its label in capitals: "person" -> [PERSON]. The te
 overlapping chunks of CHUNK_CHARS characters, all in one batch (the model reads up to 384 words; NeMo's
 default chunk_length, 384 characters, would cut a page in a dozen pieces); every occurrence of a name
 is returned, and of two overlapping spans the best scored is kept.
+
+The model also takes roles and common words for people ("le client", "the insured", "a person", even
+the verb "rembourser"): such spans are dropped (is_name).
 """
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -33,6 +37,31 @@ CHUNK_CHARS = int(os.getenv("CHUNK_CHARS", "1500"))   # ~250 words, under the mo
 # The model sometimes takes a personal pronoun for a person ("Je peux vous aider" -> "Je": 0.86)
 PRONOUNS = {"je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "moi", "toi", "lui", "eux",
             "i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"}
+# ...and a role or a word of the business for a person: never masked, with or without their article.
+# IGNORED_WORDS (comma-separated, any case) replaces this list when it is not empty.
+DEFAULT_IGNORED_WORDS = (
+    "client,clients,cliente,clientes,customer,customers,insured,assuré,assurée,assurés,assurées,assure,assuree,"
+    "person,persons,people,personne,personnes,claimant,claimants,demandeur,demandeuse,demandeurs,"
+    "bénéficiaire,bénéficiaires,beneficiaire,beneficiary,policyholder,policyholders,souscripteur,souscriptrice,"
+    "sinistré,sinistrée,sinistrés,conducteur,conductrice,driver,tiers,expert,experts,reviewer,reviewers,"
+    "user,users,utilisateur,utilisatrice,utilisateurs,rembourser,réexpédier,reexpedier,rejeter,escalader,"
+    # roles of a public tender (the tender data has a "maitre_ouvrage" field), written with a capital
+    "maître d'ouvrage,maître d’ouvrage,maitre d'ouvrage,maitre d’ouvrage,maître d ouvrage,maitre d ouvrage,"
+    "maître d'œuvre,maître d’œuvre,maitre d'oeuvre,maître d œuvre,maitre d oeuvre,acheteur,acheteuse,acheteurs,"
+    "buyer,buyers,pouvoir adjudicateur,contracting authority,titulaire,soumissionnaire,soumissionnaires")
+# Articles and determiners before a role: "le client", "l'assuré", "the insured", "votre conseiller"
+DETERMINERS = {"le", "la", "l", "les", "un", "une", "du", "de", "des", "the", "a", "an", "this", "that",
+               "ce", "cet", "cette", "mon", "ma", "mes", "notre", "votre", "leur"}
+WORD = re.compile(r"[^\s'’]+")    # an elided article is a word of its own: "l'assuré" -> "l", "assuré"
+NAME_LABELS = {"person"}          # written with a capital (an e-mail address or a number is not)
+
+
+def ignored_words(value: str) -> Set[str]:
+    """The words of a comma-separated list, lowercased."""
+    return {word.strip().lower() for word in value.split(",") if word.strip()}
+
+
+IGNORED_WORDS = ignored_words(os.getenv("IGNORED_WORDS") or DEFAULT_IGNORED_WORDS)
 
 model = None
 
@@ -77,8 +106,26 @@ def extract(request: ExtractRequest) -> Dict[str, Any]:
     found = [{"value": entity["text"], "suggested_label": entity["label"], "score": float(entity["score"]),
               "start_position": offset + entity["start"], "end_position": offset + entity["end"]}
              for (offset, _), chunk_entities in zip(pieces, results) for entity in chunk_entities]
-    entities = without_overlaps([e for e in found if e["value"].strip(" '’").lower() not in PRONOUNS])
+    entities = without_overlaps([e for e in found if is_name(e["value"], e["suggested_label"])])
     return {"entities": entities, "total_entities": len(entities), "tagged_text": tagged(request.text, entities)}
+
+
+def is_name(value: str, label: str) -> bool:
+    """Whether a span the model found may be what it says: not a pronoun, nor an ignored word (with or
+    without its determiners), and for a name at least one word with a capital ("Jean Martin", "M. Dupont",
+    not "le client" nor "rembourser")."""
+    words = WORD.findall(value)
+    while len(words) > 1 and words[0].lower() in DETERMINERS:
+        words = words[1:]
+    text = value.strip(" '’").lower()
+    if text in PRONOUNS or text in IGNORED_WORDS or " ".join(words).lower() in IGNORED_WORDS:
+        return False
+    return label.lower() not in NAME_LABELS or any(_capitalized(word) for word in words)
+
+
+def _capitalized(word: str) -> bool:
+    """The first letter of the word is a capital ("(Jean" too)."""
+    return next((c.isupper() for c in word if c.isalpha()), False)
 
 
 def chunks(text: str, length: int, overlap: int):

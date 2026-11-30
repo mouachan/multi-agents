@@ -2,7 +2,10 @@
     podman run --rm -v ./guardrails/gliner-server:/src:ro,Z -w /src registry.access.redhat.com/ubi9/python-312 \
       bash -c "pip install -q fastapi pytest && python -m pytest -q -p no:cacheprovider test_server.py"
 """
-from server import PRONOUNS, chunks, tagged, without_overlaps
+import pytest
+
+import server
+from server import PRONOUNS, chunks, ignored_words, is_name, tagged, without_overlaps
 
 TEXT = "Le sinistre de Jean Martin a été déclaré à Lyon. " * 20
 
@@ -30,3 +33,40 @@ def test_tagged_text():
 
 def test_pronouns_are_not_names():
     assert {"je", "vous", "i", "we"} <= PRONOUNS and "marie" not in PRONOUNS
+
+
+@pytest.mark.parametrize("value", ["le client", "Le client", "the insured", "a person", "customer", "CLIENT",
+                                   "The Customer", "l'assuré", "l’assurée", "notre conducteur", "rembourser",
+                                   "Maître d'ouvrage", "Maître d’ouvrage", "Acheteur", "Contracting Authority",
+                                   "le maître d'œuvre",
+                                   "Rembourser", "réexpédier", "le demandeur", "jean martin", "Je"])
+def test_roles_common_words_and_lowercase_spans_are_not_names(value):
+    assert not is_name(value, "person")
+
+
+@pytest.mark.parametrize("value", ["Jean Martin", "M. Dupont", "Marie", "le Dr Martin", "MARTIN", "l'Hermitte",
+                                   "Jean-Pierre", "Mme Durand-Leroy"])
+def test_names_are_kept(value):
+    assert is_name(value, "person")
+
+
+def test_other_labels_need_no_capital():
+    assert is_name("jean.martin@mail.fr", "email") and not is_name("customer", "email")
+
+
+def test_ignored_words_are_a_comma_separated_list_in_any_case():
+    assert ignored_words(" Client, ASSURÉ ,,customer ") == {"client", "assuré", "customer"}
+
+
+def test_extract_masks_only_the_names(monkeypatch):
+    text = "Le client Jean Martin demande à rembourser l'assuré."
+    spans = [("Le client", 0.9), ("Jean Martin", 0.95), ("rembourser", 0.6), ("l'assuré", 0.7)]
+
+    class Model:     # what GLiNER returns for one chunk, without loading it
+        def inference(self, chunks, labels, threshold, flat_ner):
+            return [[{"text": value, "label": "person", "score": score, "start": text.index(value),
+                      "end": text.index(value) + len(value)} for value, score in spans]]
+    monkeypatch.setattr(server, "model", Model())
+    result = server.extract(server.ExtractRequest(text=text))
+    assert [e["value"] for e in result["entities"]] == ["Jean Martin"]
+    assert result["tagged_text"] == "Le client [Jean Martin](person) demande à rembourser l'assuré."

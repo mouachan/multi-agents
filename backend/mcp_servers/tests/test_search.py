@@ -1,5 +1,5 @@
 """The similarity searches and knowledge bases (rag_server), with the stub embedding model."""
-from conftest import call
+from conftest import CLAIM_TEXT, call
 from shared.db import fetch_one
 
 
@@ -16,6 +16,16 @@ async def test_similar_claims_find_the_decided_precedent(servers, auto_claims):
     assert result["claim_type"] == "Auto" and number not in found       # the claim itself is left out
     assert found[precedent]["decision"] == "deny" and found[precedent]["similarity_score"] == 1.0
     assert "claim_text" not in found[precedent]       # the decision and its reasoning, not the document
+    # the contract of the precedent's claimant is not named: the model took it for the claimant's own
+    assert found[precedent]["reasoning"] == "Damage before the start of contract [contract]"
+
+
+async def test_the_searched_texts_are_embedded_as_queries(servers, auto_claims, embedded):
+    # nomic-embed-text: "search_query: " on the searched text, the documents have "search_document: "
+    number, _ = auto_claims
+    await call(servers["rag"], "search_knowledge_base", query="water damage in a home")
+    await call(servers["rag"], "retrieve_similar_claims", claim_text=number)
+    assert embedded == ["search_query: water damage in a home", "search_query: " + CLAIM_TEXT]
 
 
 async def test_tender_searches_accept_a_tender_number(servers):

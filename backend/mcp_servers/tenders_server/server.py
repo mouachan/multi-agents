@@ -33,7 +33,7 @@ async def get_tender(tender_id: str) -> Dict[str, Any]:
     If has_document is true, ocr_document(document_id=<tender number>) reads its document.
 
     Args:
-        tender_id: The tender number (e.g. AO-2026-IDF-001)
+        tender_id: The tender number (format AO-YYYY-NNNN)
     """
     return await get_case(TENDERS, tender_id)
 
@@ -45,7 +45,7 @@ async def get_tender_documents(tender_id: str) -> Dict[str, Any]:
     has read them).
 
     Args:
-        tender_id: The tender number (e.g. AO-2026-IDF-001)
+        tender_id: The tender number (format AO-YYYY-NNNN)
     """
     return await case_documents(TENDERS, tender_id)
 

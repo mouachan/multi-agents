@@ -1,7 +1,9 @@
 """The MCP servers, called as the agents call them (tools/call), on the seeded test database.
 
-The embedding model is replaced by a stub: a text always gets the same vector, so a case is closest
-to its own document. Personal data is masked by patterns (no NeMo in the tests).
+The embedding model is replaced by a stub: a text always gets the same vector, whatever its task
+prefix ("search_query: ", "search_document: "), so a case is closest to its own document. The stub
+records the texts it receives (fixture `embedded`). Personal data is masked by patterns (no NeMo in
+the tests).
 """
 import hashlib
 import importlib.util
@@ -12,7 +14,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from shared import db
+from shared import db, ogx
 from shared.ogx import as_vector
 
 SERVERS = Path(__file__).parent.parent
@@ -35,14 +37,25 @@ def load(name: str):
     return module
 
 
+EMBEDDED: List[str] = []     # the texts sent to the embedding model, as sent
+
+
 @pytest.fixture(scope="session")
 def servers():
     modules = {name: load(name) for name in ("claims", "tenders", "postal", "tracking", "rag", "ocr")}
 
-    async def embed(text: str) -> List[float]:
-        return fake_embedding(text)
-    modules["rag"].embed = embed
+    async def embedding(text: str) -> List[float]:
+        EMBEDDED.append(text)
+        return fake_embedding(text.partition(": ")[2])     # "<task>: <text>" (shared/ogx.py)
+    ogx._embedding = embedding
     return modules
+
+
+@pytest.fixture
+def embedded() -> List[str]:
+    """The texts embedded during the test."""
+    EMBEDDED.clear()
+    return EMBEDDED
 
 
 async def call(server, tool: str, **arguments) -> Dict[str, Any]:
@@ -95,6 +108,32 @@ async def auto_claims():
     await db.execute("UPDATE claims SET status = 'denied' WHERE id = CAST(:id AS uuid)", id=precedent["id"])
     await db.execute("""INSERT INTO claim_decisions (claim_id, initial_decision, initial_confidence, initial_reasoning,
                             decision, confidence, reasoning)
-        VALUES (CAST(:id AS uuid), 'deny', 0.8, 'Damage before the contract start', 'deny', 0.8, 'Damage before the contract start')""",
-        id=precedent["id"])
+        VALUES (CAST(:id AS uuid), 'deny', 0.8, :reasoning, 'deny', 0.8, :reasoning)""",
+        id=precedent["id"], reasoning=PRECEDENT_REASONING)
     return claims[0]["claim_number"], precedent["claim_number"]
+
+
+PRECEDENT_REASONING = "Damage before the start of contract CNT-2024-0001"
+CLAIMANT = "USR-TEST-01"
+
+
+@pytest.fixture(scope="session")
+async def claimant_without_cover():
+    """A claimant with a Health contract and an inactive Auto contract, and two claims with a document:
+    a Life claim (no contract of its type) and an Auto claim (its only Auto contract is inactive).
+    Returns the two claim numbers."""
+    await db.execute("INSERT INTO users (user_id, full_name) VALUES (:user, 'Test Claimant')", user=CLAIMANT)
+    for number, contract_type, active in (("CNT-2099-0001", "Health Insurance", True),
+                                          ("CNT-2099-0002", "Auto Insurance", False)):
+        await db.execute("""INSERT INTO user_contracts (user_id, contract_number, contract_type, coverage_amount,
+                                                        key_terms, is_active)
+            VALUES (:user, :number, :type, 20000, CAST(:terms AS jsonb), :active)""",
+            user=CLAIMANT, number=number, type=contract_type, terms='{"franchise": 300}', active=active)
+    claims = {"Life": "CLM-2099-0001", "Auto": "CLM-2099-0002"}
+    for claim_type, number in claims.items():
+        await db.execute("""INSERT INTO claims (user_id, claim_number, claim_type, document_path)
+            VALUES (:user, :number, :type, 'claims/test.pdf')""", user=CLAIMANT, number=number, type=claim_type)
+        await db.execute("""INSERT INTO claim_documents (claim_id, file_path, raw_ocr_text)
+            SELECT id, 'claims/test.pdf', :text FROM claims WHERE claim_number = :number""",
+            text=CLAIM_TEXT, number=number)
+    return claims["Life"], claims["Auto"]

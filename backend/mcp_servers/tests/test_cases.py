@@ -1,7 +1,7 @@
 """The case tools of the three domains (shared/cases.py): claims, tenders and postal complaints."""
 import pytest
 
-from conftest import call
+from conftest import CLAIMANT, call
 from shared.db import fetch_one
 
 DOMAINS = [
@@ -73,6 +73,69 @@ async def test_payout_figures_are_returned_without_the_sandbox(servers, auto_cla
     assert payout["claimed_amount"] == 6200.0 and payout["currency"] == "EUR"
     assert payout["claimed_source"] == "Montant réclamé (claim document)"
     assert "payout = min(max(claimed - deductible, 0), ceiling)" in payout["code"]
+    assert "reason" not in payout and "claimant_contracts" not in payout
+
+
+async def test_a_claim_without_a_contract_of_its_type_is_not_covered(servers, claimant_without_cover):
+    life, _ = claimant_without_cover
+    payout = await call(servers["claims"], "compute_payout", claim_id=life)
+    assert payout["claim_number"] == life and payout["covered"] is False and payout["contract"] is None
+    assert payout["reason"] == "no active Life Insurance contract for the claimant"
+    # the claimant's contracts only, never another person's (a precedent's contract, the docstring's example)
+    assert payout["claimant_contracts"] == [{"number": "CNT-2099-0001", "type": "Health Insurance", "active": True},
+                                            {"number": "CNT-2099-0002", "type": "Auto Insurance", "active": False}]
+    assert "covered = False" in payout["code"] and "contract = 'NONE'" in payout["code"]
+
+
+async def test_an_inactive_contract_does_not_cover(servers, claimant_without_cover):
+    _, auto = claimant_without_cover
+    payout = await call(servers["claims"], "compute_payout", claim_id=auto)
+    assert payout["covered"] is False and payout["reason"] == "no active Auto Insurance contract for the claimant"
+    payout = await call(servers["claims"], "compute_payout", claim_id=auto, contract_number="CNT-2099-0002")
+    assert payout["covered"] is False and payout["reason"] == "CNT-2099-0002 is not active"
+
+
+async def test_a_contract_of_another_person_does_not_cover(servers, claimant_without_cover):
+    _, auto = claimant_without_cover
+    other = (await fetch_one("""SELECT contract_number FROM user_contracts WHERE user_id <> :claimant
+        AND is_active AND contract_type = 'Auto Insurance' ORDER BY contract_number LIMIT 1""",
+        claimant=CLAIMANT))["contract_number"]
+    payout = await call(servers["claims"], "compute_payout", claim_id=auto, contract_number=other)
+    assert payout["claim_number"] == auto and payout["covered"] is False and payout["contract"] is None
+    assert payout["reason"] == f"{other} is not a contract of the claimant"
+    assert other not in {c["number"] for c in payout["claimant_contracts"]} and other not in payout["code"]
+
+
+async def test_a_contract_of_another_type_does_not_cover(servers, claimant_without_cover):
+    life, _ = claimant_without_cover
+    payout = await call(servers["claims"], "compute_payout", claim_id=life, contract_number="CNT-2099-0001")
+    assert payout["covered"] is False
+    assert payout["reason"] == "CNT-2099-0001 is a Health Insurance contract, not Life Insurance (Life claim)"
+
+
+async def test_without_ocr_text_the_claim_number_is_returned(servers):
+    number = (await fetch_one("""SELECT claim_number FROM claims c WHERE NOT EXISTS (SELECT 1 FROM claim_documents d
+        WHERE d.claim_id = c.id AND COALESCE(d.raw_ocr_text, '') <> '') ORDER BY claim_number LIMIT 1"""))["claim_number"]
+    payout = await call(servers["claims"], "compute_payout", claim_id=number)
+    assert payout["success"] is False and payout["claim_number"] == number and "ocr_document" in payout["error"]
+
+
+async def test_the_claimants_own_contract_covers(servers, auto_claims):
+    number, _ = auto_claims
+    own = (await fetch_one("""SELECT u.contract_number FROM claims c JOIN user_contracts u ON u.user_id = c.user_id
+        WHERE c.claim_number = :number AND u.is_active AND u.contract_type = 'Auto Insurance' LIMIT 1""",
+        number=number))["contract_number"]
+    payout = await call(servers["claims"], "compute_payout", claim_id=number, contract_number=own.lower())
+    assert payout["claim_number"] == number and payout["covered"] is True and payout["contract"]["number"] == own
+
+
+async def test_the_claimant_is_the_one_of_the_claim(servers, claimant_without_cover):
+    life, _ = claimant_without_cover
+    by_claim = await call(servers["rag"], "retrieve_user_info", user_id=life)
+    assert by_claim["success"] and by_claim["user_id"] == CLAIMANT and by_claim["claim_number"] == life
+    assert [c["contract_number"] for c in by_claim["contracts"]] == ["CNT-2099-0001"]     # active ones only
+    by_user = await call(servers["rag"], "retrieve_user_info", user_id=CLAIMANT)
+    assert by_user["user_id"] == CLAIMANT and "claim_number" not in by_user
 
 
 @pytest.mark.parametrize("line, expected", [

@@ -19,7 +19,7 @@ async def get_tracking(numero_suivi: str) -> Dict[str, Any]:
     delivered, its last event, and the complaint about it if there is one.
 
     Args:
-        numero_suivi: The parcel tracking number (e.g. 6C123456789FR)
+        numero_suivi: The parcel tracking number (format 6C + 9 digits + FR)
     """
     parcel = required(numero_suivi, "numero_suivi")
     events = await fetch_all(f"SELECT {EVENT_COLUMNS} FROM tracking_events WHERE numero_suivi = :parcel "
