@@ -194,7 +194,7 @@ mcp:
     replicas: 1
     image:
       repository: rag-server
-      tag: v3.5.23
+      tag: v3.5.26
     service:
       type: ClusterIP
       port: 8080
@@ -344,7 +344,7 @@ backend:
   # Image
   image:
     repository: backend
-    tag: v3.5.25
+    tag: v3.5.26
 
   # Service
   service:
@@ -716,7 +716,7 @@ agents:
     replicas: 1
     image:
       repository: claims-agent
-      tag: v3.5.25
+      tag: v3.5.26
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -732,7 +732,7 @@ agents:
     replicas: 1
     image:
       repository: tenders-agent
-      tag: v3.5.25
+      tag: v3.5.26
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -748,7 +748,7 @@ agents:
     replicas: 1
     image:
       repository: postal-agent
-      tag: v3.5.25
+      tag: v3.5.26
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
