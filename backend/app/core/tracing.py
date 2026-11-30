@@ -8,6 +8,7 @@ request), so one turn is one MLflow trace in experiment MLFLOW_EXPERIMENT_NAME.
 import json
 import logging
 import os
+import threading
 from urllib.parse import quote, urlsplit
 import time
 from typing import Dict, List, Optional
@@ -22,6 +23,10 @@ _enabled = False
 _tracer = None
 _provider = None
 _experiment_id: Optional[str] = None
+
+# After a cluster restart MLflow may answer after the backend starts: the setup is tried again in the
+# background (these waits, then every 5 min) instead of leaving the pod untraced for its whole life
+RETRY_SECONDS = (10, 20, 30, 60, 120, 300)
 
 SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 SERVICE_CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt"
@@ -68,7 +73,7 @@ def _resolve_experiment_id(retries: int = 5, delay: float = 3.0) -> str:
         if attempt < retries:
             time.sleep(delay)
 
-    logger.error("All experiment resolution attempts failed — tracing will be disabled")
+    logger.warning("MLflow experiment not resolved yet — tracing off until it answers")
     return ""
 
 
@@ -91,13 +96,24 @@ def _create_experiment(headers: Dict[str, str], verify) -> str:
 
 
 def init_mlflow():
-    """Initialize OpenTelemetry tracing with OTLP exporter → MLflow."""
-    global _enabled, _tracer, _provider, _experiment_id
-
+    """Initialize OpenTelemetry tracing with OTLP exporter → MLflow (in the background if MLflow is not up)."""
     if not settings.mlflow_tracking_uri:
         logger.info("Tracing disabled (MLFLOW_TRACKING_URI not set)")
         return
+    if not _setup(retries=2):
+        threading.Thread(target=_setup_later, name="mlflow-tracing-setup", daemon=True).start()
 
+
+def _setup_later() -> None:
+    attempt = 0
+    while not _setup(retries=1):
+        time.sleep(RETRY_SECONDS[min(attempt, len(RETRY_SECONDS) - 1)])
+        attempt += 1
+
+
+def _setup(retries: int) -> bool:
+    """True once tracing is on, or when it cannot be (no OpenTelemetry): nothing left to retry."""
+    global _enabled, _tracer, _provider, _experiment_id
     try:
         from opentelemetry import trace
         from opentelemetry.sdk.resources import Resource
@@ -107,10 +123,9 @@ def init_mlflow():
             OTLPSpanExporter,
         )
 
-        experiment_id = _resolve_experiment_id()
+        experiment_id = _resolve_experiment_id(retries=retries)
         if not experiment_id:
-            logger.warning("Tracing disabled: could not resolve or create MLflow experiment")
-            return
+            return False
         _experiment_id = experiment_id
 
         # The OTLP receiver is mounted at the server root, not under the UI prefix (/mlflow on RHOAI)
@@ -140,10 +155,13 @@ def init_mlflow():
         logger.info(
             f"OTel tracing enabled → {endpoint} (experiment={experiment_id})"
         )
+        return True
     except ImportError as e:
         logger.warning(f"OpenTelemetry packages not installed: {e}")
+        return True
     except Exception as e:
         logger.warning(f"Failed to initialize tracing: {e}", exc_info=True)
+        return False
 
 
 def shutdown_tracing():

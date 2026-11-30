@@ -5,9 +5,11 @@ POST /api/v1/<domain>/<id>/process marks the case "processing", starts process_c
 
   1. sends the processing request to the domain's agent (A2A): the prompt file of the domain, the case
      data, the tools of the guided workflow (run in this order) and the decision values;
-  2. saves the agent's decision and the status that follows from it (app/services/decisions.py). When a
-     tool removed instructions aimed at the AI from a document (prompt injection, MCP servers'
-     shared/injection.py), the case goes to a person whatever the agent decided;
+  2. checks the agent's decision against its tools (checked()) and saves it with the status that follows
+     (app/services/decisions.py). The case goes to a person whatever the agent decided when a tool removed
+     instructions aimed at the AI from a document (prompt injection, MCP servers' shared/injection.py),
+     a required step failed, a tool returned the data of another case, the decision contradicts the
+     tools (the domain's `consistency`), or the decision is unreadable;
   3. keeps the processing steps (each tool call and its output) in the case metadata, for the page;
   4. embeds the case document, so that later cases find it as a precedent (app/services/embeddings.py);
   5. for claims, records the types of personal data found in the documents (app/services/pii_report.py).
@@ -18,13 +20,14 @@ import json
 import logging
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import get_profile
 from app.core.prompts import load_prompt
 from app.domains import DomainSpec
+from app.domains.spec import Issue, Text, ToolOutputs
 from app.services import decisions
 from app.services.a2a_client import get_a2a_client
 from app.services.cases import case_data, case_number
@@ -35,8 +38,25 @@ from app.services.turn_trace import TurnTrace
 
 logger = logging.getLogger(__name__)
 
-INJECTION_REASON = ("Le document contient {count} instruction(s) destinée(s) à l'IA, retirée(s) avant l'analyse "
-                    "(tentative de manipulation) : vérifier le document avant de décider.")
+# Why the platform hands a case to a person whatever the agent decided, in French (the business users)
+# and English (the English UI), with what the reviewer should check first
+INJECTION = (("Le document contient {count} instruction(s) destinée(s) à l'IA, retirée(s) avant l'analyse "
+              "(tentative de manipulation) : vérifier le document avant de décider.",
+              "The document contains {count} instruction(s) aimed at the AI, removed before the analysis "
+              "(manipulation attempt): check the document before deciding."),
+             ("Ouvrir le document et lire l'instruction retirée", "Open the document and read the removed instruction"))
+STEPS_FAILED = (("Étape(s) du traitement en échec : {steps}. La décision de l'agent repose sur des informations "
+                 "incomplètes.",
+                 "Processing step(s) failed: {steps}. The agent's decision rests on incomplete information."),
+                ("Vérifier ce que ces étapes devaient apporter : {steps}", "Check what these steps were to provide: {steps}"))
+OTHER_CASE = (("L'outil {tool} a renvoyé les données d'un autre dossier ({other}) : elles ne concernent pas ce dossier.",
+               "The tool {tool} returned the data of another case ({other}): they are not about this case."),
+              ("Vérifier les résultats de {tool} pour ce dossier", "Check the results of {tool} for this case"))
+INVALID_DECISION = (("La décision de l'agent est illisible ou n'est pas une valeur possible ({value}).",
+                     "The agent's decision is unreadable or not a possible value ({value})."),
+                    ("Lire l'analyse de l'agent", "Read the agent's analysis"))
+# Fields of the tools' outputs that name the case (or the claimant) they are about
+CASE_REFERENCES = (("claim_number",), ("document_id",), ("number",), ("tender", "number"), ("reclamation", "number"))
 
 
 def job_name(spec: DomainSpec, case_id) -> str:
@@ -76,17 +96,79 @@ def processing_steps(tool_calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return steps
 
 
-def instructions_removed(tool_calls: List[Dict[str, Any]]) -> int:
+def instructions_removed(steps: List[Dict[str, Any]]) -> int:
     """How many instructions aimed at the AI the tools removed from the documents."""
-    return sum(step["output_data"].get("security", {}).get("instructions_removed", 0)
-               for step in processing_steps(tool_calls))
+    return sum(step["output_data"].get("security", {}).get("instructions_removed", 0) for step in steps)
 
 
-def handed_over(spec: DomainSpec, decision: Dict[str, Any], removed: int) -> Dict[str, Any]:
-    """The agent's decision turned into a review: a document tried to manipulate the agent."""
+def failed_steps(spec: DomainSpec, steps: List[Dict[str, Any]]) -> List[str]:
+    """The required tools that ran and failed (error, or an output with success false), never successfully.
+    A tool the agent did not call at all is not counted: the agent may not have needed it."""
+    ok = {s["step_name"] for s in steps if s["status"] == "completed" and s["output_data"].get("success") is not False}
+    ran = {s["step_name"] for s in steps}
+    return [tool for tool in spec.required_tools if tool in ran and tool not in ok]
+
+
+def other_cases(spec: DomainSpec, case, outputs: ToolOutputs) -> List[Tuple[str, str]]:
+    """(tool, reference) for each tool output about another case, or another claimant, than this one.
+    The model types the tools' arguments: a wrong number gives the facts of another case."""
+    number, found = case_number(spec, case), []
+    for tool, output in outputs.items():
+        for path in CASE_REFERENCES:
+            value = output
+            for key in path:
+                value = value.get(key) if isinstance(value, dict) else None
+            if isinstance(value, str) and value and value != number:
+                found.append((tool, value))
+                break
+    claimant = getattr(case, "user_id", None)
+    user = ((outputs.get("retrieve_user_info") or {}).get("user_info") or {}).get("user_id") \
+        or (outputs.get("retrieve_user_info") or {}).get("user_id")
+    if claimant and isinstance(user, str) and user and user != claimant:
+        found.append(("retrieve_user_info", user))
+    return found
+
+
+def _issue(issue: Issue, **values) -> Issue:
+    (reason_fr, reason_en), (check_fr, check_en) = issue
+    return (reason_fr.format(**values), reason_en.format(**values)), (check_fr.format(**values), check_en.format(**values))
+
+
+def checked(spec: DomainSpec, case, decision: Dict[str, Any], tool_calls: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The agent's decision, or a review when its tools say it cannot stand (see the module doc)."""
+    steps = processing_steps(tool_calls)
+    outputs = {step["step_name"]: step["output_data"] for step in steps}
+    issues: List[Issue] = []
+    removed = instructions_removed(steps)
+    if removed:
+        issues.append(_issue(INJECTION, count=removed))
+    failed = failed_steps(spec, steps)
+    if failed:
+        issues.append(_issue(STEPS_FAILED, steps=", ".join(failed)))
+    issues += [_issue(OTHER_CASE, tool=tool, other=other) for tool, other in other_cases(spec, case, outputs)]
+    value = decision.get("recommendation")
+    if value not in spec.decision_values:
+        issues.append(_issue(INVALID_DECISION, value=value or "-"))
+    else:
+        issues += spec.consistency(outputs, value)
+    if not issues:
+        return decision
+    logger.warning("%s %s handed to a person: %s", spec.label, case_number(spec, case),
+                   " | ".join(reason_en for (_, reason_en), _ in issues))
+    return hand_over(spec, decision, issues)
+
+
+def hand_over(spec: DomainSpec, decision: Dict[str, Any], issues: List[Issue]) -> Dict[str, Any]:
+    """The agent's decision turned into a review: the platform's reasons first, then the agent's own."""
     review = dict(decision.get("review") or {})
-    review["reasons"] = [INJECTION_REASON.format(count=removed), *(review.get("reasons") or [])]
-    review["checks"] = ["Ouvrir le document et lire l'instruction retirée", *(review.get("checks") or [])]
+
+    def first(key: str, texts: List[Text]) -> None:
+        mine_fr, mine_en = review.get(key) or [], review.get(f"{key}_en") or review.get(key) or []
+        review[key] = [fr for fr, _ in texts] + mine_fr
+        review[f"{key}_en"] = [en for _, en in texts] + mine_en
+
+    first("reasons", [reason for reason, _ in issues])
+    first("checks", [check for _, check in issues])
     agent_choice = decision.get("recommendation")
     if agent_choice in spec.human_decisions:      # what the agent had decided becomes its suggestion
         review["suggestion"] = agent_choice
@@ -139,12 +221,7 @@ async def process_case(db: AsyncSession, spec: DomainSpec, case_id) -> None:
     started = time.monotonic()
     try:
         result = await ask_agent(spec, case, processing_request(spec, case))
-        decision = result.get("decision") or {}
-        removed = instructions_removed(result.get("tool_calls", []))
-        if removed:
-            logger.warning("%s %s: %d instruction(s) aimed at the AI removed from its documents",
-                           spec.label, case_number(spec, case), removed)
-            decision = handed_over(spec, decision, removed)
+        decision = checked(spec, case, result.get("decision") or {}, result.get("tool_calls", []))
         await decisions.save_agent_decision(db, spec, case, decision, result.get("model"))
         case.meta = {**(case.meta or {}),
                      "processing_steps": processing_steps(result.get("tool_calls", [])),

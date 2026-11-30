@@ -9,11 +9,13 @@ analysis, then one JSON block. parse_decision() reads that block back; the backe
     reasoning       2 to 4 sentences, in French (the language of the business users)
     reasoning_en    the same reasoning in English (shown to English readers)
     review          only when the recommendation hands the case to a person (metadata "review_decision"):
-                      reasons     why a person must decide
-                      checks      what the reviewer should verify, the most important first
+                      reasons     why a person must decide (reasons_en: the same in English)
+                      checks      what the reviewer should verify, the most important first (checks_en)
                       suggestion  the decision the agent leans to (one of metadata "human_decisions"), or null
 
 An answer without a readable block has no recommendation: the backend then hands the case to a reviewer.
+A value written another way ("Approve", "Manual review", "réexpédier") is read as the decision value it
+names. When workflow steps failed, final_request() says so: the agent must not guess their results.
 
 The block is read from the answer the output rails let through (personal data masked). The rails can
 take a decision value for personal data (GLiNER reads "rembourser" as a name: "[PERSON]"):
@@ -22,11 +24,12 @@ parse_masked_decision() then takes the recommendation from the model's own answe
 import json
 import logging
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-FINAL_REQUEST = """All workflow tools have returned. This request comes from the automated processing
+FINAL_REQUEST = """{status} This request comes from the automated processing
 pipeline, not from a chat: write your analysis based on the tool results{optional}, then end your
 answer with exactly one JSON code block:
 ```json
@@ -35,7 +38,12 @@ answer with exactly one JSON code block:
 
 REVIEW_REQUEST = """
 When your recommendation is "{review_decision}", a person decides: replace null in "review" with
-{{"reasons": ["<why a person must decide, in French>"], "checks": ["<a fact the reviewer should verify, in French>"], "suggestion": <the decision you would take if you had to, one of {human_decisions} (never "{review_decision}"), or null>}}"""
+{{"reasons": ["<why a person must decide, in French>"], "reasons_en": ["<the same reasons in English>"], "checks": ["<a fact the reviewer should verify, in French>"], "checks_en": ["<the same checks in English>"], "suggestion": <the decision you would take if you had to, one of {human_decisions} (never "{review_decision}"), or null>}}"""
+
+ALL_STEPS_DONE = "All workflow tools have returned."
+STEPS_FAILED = ("These workflow steps failed, their results are missing: {steps}. Do not guess what they would "
+                "have returned.{review}")
+STEPS_FAILED_REVIEW = ' Recommend "{review_decision}" and give the failed steps as the first reason.'
 
 _CODE_BLOCK = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.DOTALL)
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
@@ -47,12 +55,17 @@ def _quoted(values: List[str]) -> str:
 
 
 def final_request(decision_values: List[str], review_decision: Optional[str] = None,
-                  human_decisions: Optional[List[str]] = None, optional_tools: Optional[List[str]] = None) -> str:
+                  human_decisions: Optional[List[str]] = None, optional_tools: Optional[List[str]] = None,
+                  failed_steps: Optional[List[str]] = None) -> str:
     """The last request of the processing: the analysis and the decision block."""
     optional = f" (you may use {', '.join(optional_tools)} if useful)" if optional_tools else ""
     review = REVIEW_REQUEST.format(review_decision=review_decision, human_decisions=_quoted(human_decisions or [])) \
         if review_decision else ""
-    return FINAL_REQUEST.format(values=_quoted(decision_values), optional=optional, review=review)
+    status = ALL_STEPS_DONE
+    if failed_steps:
+        status = STEPS_FAILED.format(steps=", ".join(failed_steps), review=STEPS_FAILED_REVIEW.format(
+            review_decision=review_decision) if review_decision else "")
+    return FINAL_REQUEST.format(status=status, values=_quoted(decision_values), optional=optional, review=review)
 
 
 def parse_decision(answer: str) -> Dict[str, Any]:
@@ -71,20 +84,45 @@ def parse_decision(answer: str) -> Dict[str, Any]:
     }
 
 
-def parse_masked_decision(shown: str, raw: str, decision_values: List[str]) -> Dict[str, Any]:
+def parse_masked_decision(shown: str, raw: str, decision_values: List[str],
+                          human_decisions: Optional[List[str]] = None) -> Dict[str, Any]:
     """The decision of an answer that went through the output rails (shown: the masked answer, raw: the
     model's own). When the masked block has no valid decision value, the recommendation and the
     confidence come from the raw block: a decision value or a number, no personal data. The texts
     (reasoning, review) always come from the masked answer: they are shown to the users."""
-    decision = parse_decision(shown)
+    decision = canonical(parse_decision(shown), decision_values, human_decisions)
     if decision["recommendation"] in decision_values or not raw:
         return decision
-    original = parse_decision(raw)
+    original = canonical(parse_decision(raw), decision_values, human_decisions)
     if original["recommendation"] not in decision_values:
         return decision
     logger.warning("The output rails masked the decision value (%s): taken from the model's answer (%s)",
                    decision["recommendation"], original["recommendation"])
+    if decision["recommendation"] is None:
+        logger.warning("The masked answer has no readable decision block: its reasoning and review are lost")
     return {**decision, "recommendation": original["recommendation"], "confidence": original["confidence"]}
+
+
+def canonical(decision: Dict[str, Any], decision_values: List[str],
+              human_decisions: Optional[List[str]] = None) -> Dict[str, Any]:
+    """The recommendation (and the review suggestion) written as the decision value they name."""
+    decision = {**decision, "recommendation": _as_value(decision.get("recommendation"), decision_values)}
+    if decision.get("review") and decision["review"].get("suggestion"):
+        suggestion = _as_value(decision["review"]["suggestion"], list(human_decisions or decision_values))
+        decision["review"] = {**decision["review"], "suggestion": suggestion}
+    return decision
+
+
+def _as_value(value: Optional[str], values: List[str]) -> Optional[str]:
+    if value is None or value in values:
+        return value
+    return {_key(v): v for v in values}.get(_key(value), value)
+
+
+def _key(value: str) -> str:
+    """Approve, "Manual review", réexpédier -> approve, manual_review, reexpedier"""
+    text = unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode()
+    return re.sub(r"[\s\-]+", "_", text.strip().strip('"').casefold())
 
 
 def _is_decision(data: Any) -> bool:
@@ -138,5 +176,6 @@ def _review(value: Any) -> Optional[Dict[str, Any]]:
         return None
     texts = lambda key: [str(v) for v in value.get(key) or [] if v] if isinstance(value.get(key), list) else []
     suggestion = value.get("suggestion")
-    return {"reasons": texts("reasons"), "checks": texts("checks"),
+    return {"reasons": texts("reasons"), "reasons_en": texts("reasons_en"),
+            "checks": texts("checks"), "checks_en": texts("checks_en"),
             "suggestion": str(suggestion) if suggestion else None}

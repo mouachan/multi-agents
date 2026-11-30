@@ -187,7 +187,8 @@ class DomainAgentExecutor(AgentExecutor):
             if meta.get("mode") == "process":
                 # the model's own answer only when the rails let it through (decision.py)
                 raw = (result.get("output") or "") if checked_output["allowed"] else ""
-                decision = parse_masked_decision(output, raw, meta.get("decision_values") or [])
+                decision = parse_masked_decision(output, raw, meta.get("decision_values") or [],
+                                                 meta.get("human_decisions"))
 
             final = {
                 "output": output,
@@ -280,57 +281,75 @@ class DomainAgentExecutor(AgentExecutor):
                     metadata={"event": "fallback", "from": model, "to": fallback, "reason": str(e)[:200]}))
                 model = fallback
 
-        if not result["tool_calls"] and wrote_tool_calls_as_text(result["output"]):
+        # processing: a retry of the final answer asks for the decision block again, with its tools only
+        again = "\n\n" + result["final_request"] if result.get("final_request") else ""
+        retry_tools = result.get("final_tools", tools)
+        if wrote_tool_calls_as_text(result["output"]):
             logger.warning("Model wrote tool calls as text — retrying with function calling")
             result = _continued(result, await self._respond(
-                updater, model, instructions, TEXT_TOOL_CALL_RETRY, tools, result["response_id"]))
+                updater, model, instructions, TEXT_TOOL_CALL_RETRY + again, retry_tools, result["response_id"]))
         if not result["streamed_output"].strip() and result["guardrails_output"]["allowed"]:
             logger.warning("Empty answer (seen with Llama on some prompts) — retrying once")
             result = _continued(result, await self._respond(
-                updater, model, instructions, EMPTY_ANSWER_RETRY, tools, result["response_id"]))
+                updater, model, instructions, EMPTY_ANSWER_RETRY + again, retry_tools, result["response_id"]))
         return result
 
     async def _guided(self, updater: TaskUpdater, model: str, instructions: str, message: str,
                       tools: List[str], previous: Optional[str], meta: Dict[str, Any]) -> Dict[str, Any]:
         """Processing: one model call per workflow tool (tool_choice=required, chained by response id,
-        no text shown), then the analysis and the decision, where the optional tools remain offered."""
+        no text shown), then the analysis and the decision, where the optional tools remain offered.
+        A step whose tool could not be called is recorded with its error, and the final request names it:
+        the model must not guess its result (the backend hands such a case to a person)."""
         steps = [t for t in tools if t not in OPTIONAL_TOOLS and not t.startswith("save_")]
         optional = [t for t in tools if t in OPTIONAL_TOOLS]
         done: Dict[str, Any] = {"tool_calls": [], "usage": {}, "response_id": previous}
+        failed: List[str] = []
         for i, tool in enumerate(steps, 1):
             # only the templates are formatted: the request may contain braces (JSON data)
             if i == 1:
                 request = message + GUIDED_FIRST_STEP.format(i=i, n=len(steps), tool=tool)
             else:
                 request = GUIDED_NEXT_STEP.format(i=i, n=len(steps), tool=tool)
-            step = await self._guided_step(updater, model, instructions, request, tool, done["response_id"])
+            step, error = await self._guided_step(updater, model, instructions, request, tool, done["response_id"])
             if step is None:
-                # the decision is made with the other results
-                done["tool_calls"].append({"name": tool, "error": f"step failed after {GUIDED_STEP_ATTEMPTS} attempts"})
+                failed.append(tool)
+                done["tool_calls"].append({"name": tool, "error": f"step failed after {GUIDED_STEP_ATTEMPTS} "
+                                                                  f"attempts: {error}"})
             else:
                 done = _continued(done, step)
 
         request = final_request(meta["decision_values"], meta.get("review_decision"),
-                                meta.get("human_decisions"), optional)
-        if not steps:
-            request = message + "\n\n" + request
-        return _continued(done, await self._respond(updater, model, instructions, request, optional,
-                                                    done["response_id"]))
+                                meta.get("human_decisions"), optional, failed)
+        result = _continued(done, await self._respond(updater, model, instructions,
+                                                      request if steps else message + "\n\n" + request,
+                                                      optional, done["response_id"]))
+        return {**result, "final_request": request, "final_tools": optional}
 
     async def _guided_step(self, updater: TaskUpdater, model: str, instructions: str, request: str,
-                           tool: str, previous: Optional[str]) -> Optional[Dict[str, Any]]:
+                           tool: str, previous: Optional[str]) -> tuple[Optional[Dict[str, Any]], str]:
+        """The step's response, or None and the last error once every attempt failed. A response without
+        the call of its tool is a failed attempt (OGX could not list the tools, or the model wrote text)."""
+        error = ""
         for attempt in range(1, GUIDED_STEP_ATTEMPTS + 1):
             logger.info("Guided step %s (attempt %d)", tool, attempt)
             try:
                 # max_tool_calls=1: with tool_choice=required OGX would otherwise call the tool again on every
                 # turn; max_infer_iters=1: no text about the result (it was discarded, and took most of the time)
-                return await self._respond(updater, model, instructions, request, [tool], previous,
+                step = await self._respond(updater, model, instructions, request, [tool], previous,
                                            tool_choice="required", max_tool_calls=1, max_infer_iters=1,
                                            show_text=False)
             except RuntimeError as e:
                 # intermittent: malformed tool-call arguments ("Extra data"), MaaS disconnects
+                error = str(e)[:300]
                 logger.warning("Guided step %s failed (attempt %d): %s", tool, attempt, e)
-        return None
+                continue
+            if any(call.get("name") == tool for call in step.get("tool_calls") or []):
+                return step, ""
+            error = f"no {tool} call in the model's answer"
+            if wrote_tool_calls_as_text(step.get("output") or ""):
+                error += " (written as text)"
+            logger.warning("Guided step %s failed (attempt %d): %s", tool, attempt, error)
+        return None, error
 
     async def _respond(self, updater: TaskUpdater, model: str, instructions: str, message: str,
                        tools: List[str], previous: Optional[str], tool_choice: Optional[str] = None,

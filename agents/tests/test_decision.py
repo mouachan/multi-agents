@@ -24,8 +24,35 @@ def test_a_review_decision_comes_with_its_brief():
     assert parse_decision(answer) == {
         "recommendation": "manual_review", "confidence": 0.55, "reasoning": "Facture absente.",
         "reasoning_en": "Invoice missing.",
-        "review": {"reasons": ["No invoice"], "checks": ["Ask for the invoice"], "suggestion": "approve"},
+        "review": {"reasons": ["No invoice"], "reasons_en": [], "checks": ["Ask for the invoice"], "checks_en": [],
+                   "suggestion": "approve"},
     }
+
+
+def test_the_review_texts_come_in_english_too():
+    answer = ('```json\n{"recommendation": "manual_review", "confidence": 0.5, "review": {'
+              '"reasons": ["Facture absente"], "reasons_en": ["No invoice"], "checks": ["Demander la facture"], '
+              '"checks_en": ["Ask for the invoice"], "suggestion": "approve"}}\n```')
+    review = parse_decision(answer)["review"]
+    assert review["reasons_en"] == ["No invoice"] and review["checks_en"] == ["Ask for the invoice"]
+    assert '"reasons_en"' in final_request(["approve", "manual_review"], "manual_review", ["approve"])
+
+
+def test_failed_steps_are_named_in_the_request():
+    request = final_request(["approve", "deny", "manual_review"], "manual_review", ["approve", "deny"],
+                            failed_steps=["ocr_document", "retrieve_user_info"])
+    assert "ocr_document, retrieve_user_info" in request and "All workflow tools have returned" not in request
+    assert 'Recommend "manual_review"' in request
+    assert "All workflow tools have returned" in final_request(["go", "no_go"])
+
+
+def test_a_decision_value_written_another_way_is_read_as_that_value():
+    shown = ('```json\n{"recommendation": "Manual Review", "confidence": 0.6, '
+             '"review": {"reasons": ["x"], "suggestion": "Approve"}}\n```')
+    decision = parse_masked_decision(shown, shown, ["approve", "deny", "manual_review"], ["approve", "deny"])
+    assert decision["recommendation"] == "manual_review" and decision["review"]["suggestion"] == "approve"
+    accented = '```json\n{"recommendation": "réexpédier", "confidence": 0.9}\n```'
+    assert parse_masked_decision(accented, accented, POSTAL)["recommendation"] == "reexpedier"
 
 
 def test_common_model_slips_are_accepted():

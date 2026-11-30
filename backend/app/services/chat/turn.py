@@ -36,12 +36,21 @@ logger = logging.getLogger(__name__)
 
 FORWARDED_EVENTS = {"tool_call", "tool_result", "text_delta", "text_replace", "a2a", "guardrails", "governance"}
 
+# Tool calls written as text by the model: [get_claim(claim_number="x")], [ get_tender(...),\n get_tender_documents(...) ]
+# (also escaped \[...\] in markdown, or functions.get_claim(...)); tool names always have an underscore,
+# so "[document(s)]" stays
+_TOOL = r"(?:\w+\.)?[a-z]+(?:_[a-z0-9]+)+"
+_CALL = rf"{_TOOL}\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
+_TEXT_TOOL_CALLS = re.compile(rf"\\?\[\s*{_CALL}(?:\s*,\s*{_CALL})*\s*,?\s*\\?\]", re.DOTALL)
+_JSON_TOOL_CALL = re.compile(r'\[?\s*\{\s*"name"\s*:\s*"\w+"\s*,\s*"(?:arguments|parameters)"\s*:\s*\{[^}]*\}\s*\}\s*\]?',
+                             re.DOTALL)
+
 
 def clean_for_display(text: str) -> str:
     """Remove what the model sometimes writes but is not for the reader: tool calls written as text,
     JSON blocks (e.g. the decision of a processing), "First I will..." narration."""
-    text = re.sub(r"\[\w+\(.*?\)\]", "", text, flags=re.DOTALL)
-    text = re.sub(r'\[\s*\{\s*"name"\s*:\s*"\w+"\s*,\s*"arguments"\s*:\s*\{[^}]*\}\s*\}\s*\]', "", text, flags=re.DOTALL)
+    text = _TEXT_TOOL_CALLS.sub("", text)
+    text = _JSON_TOOL_CALL.sub("", text)
     text = re.sub(r"```json\s*\n.*?\n```", "", text, flags=re.DOTALL)
     text = re.sub(r"(?:First|Next|Then|Now|Finally),?\s+I\s+will\s+[^\n]*\n?", "", text)
     text = re.sub(r"https?://[^/\s)]+(/api/v1/)", r"\1", text)   # invented host in front of an API link

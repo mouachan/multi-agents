@@ -57,5 +57,6 @@ POSTAL = DomainSpec(
     review_decision="escalader",
     human_decisions=["rembourser", "reexpedier", "rejeter"],
     evidence=evidence,
+    optional_tools=("search_courrier_knowledge",),
     precedents_key="reclamations",
 )

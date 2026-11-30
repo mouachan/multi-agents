@@ -9,13 +9,17 @@ Adding a domain = ORM models in app/models, one `DomainSpec` in app/domains/<nam
 app/domains/__init__.py, plus its agent profile and MCP tools (docs/add-a-domain.md).
 """
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Type
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 # Facts from a processing, shown to a reviewer: the outputs of the agent's tools ({tool name: output})
 # turned into sections of facts, without any LLM (see evidence() in each domain module and
 # app/services/review.py)
 ToolOutputs = Dict[str, Dict[str, Any]]
 Evidence = List[Dict[str, Any]]
+# Why a decision of the agent cannot stand, for a reviewer: ((reason in French, in English),
+# (what to check first, in French, in English)); see app/services/processing.py
+Text = Tuple[str, str]
+Issue = Tuple[Text, Text]
 
 
 def section(key: str, facts: Optional[List[Dict[str, Any]]] = None, items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -58,6 +62,10 @@ class DomainSpec:
 
     # ---- review: facts of the processing shown to the reviewer (see ToolOutputs above)
     evidence: Callable[[ToolOutputs], Evidence] = lambda outputs: []
+    # the agent's decision against the facts of its tools: the issues that hand the case to a person
+    consistency: Callable[[ToolOutputs, str], List[Issue]] = lambda outputs, decision: []
+    # tools of processing_tools the agent may skip (only offered in its final analysis, agents' OPTIONAL_TOOLS)
+    optional_tools: Tuple[str, ...] = ()
 
     # ---- optional features
     pii_report: bool = False     # scan the documents for personal data after processing (claims page)
@@ -71,6 +79,11 @@ class DomainSpec:
     def review_status(self) -> str:
         """Status of the cases waiting for a human decision."""
         return self.statuses_by_decision[self.review_decision]
+
+    @property
+    def required_tools(self) -> List[str]:
+        """The tools every processing must run: a failed one hands the case to a person."""
+        return [tool for tool in self.processing_tools if tool not in self.optional_tools]
 
     @property
     def decision_values(self) -> List[str]:

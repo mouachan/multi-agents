@@ -32,6 +32,7 @@ from app.domains import DomainSpec
 from app.services import decisions
 from app.services.a2a_client import get_a2a_client
 from app.services.cases import case_number, case_to_api
+from app.services.chat.turn import clean_for_display
 from app.services.maas_keys import agent_credentials
 from app.services.turn_trace import TurnTrace
 
@@ -50,9 +51,14 @@ def _value(enum_or_str) -> Optional[str]:
 
 def agent_view(spec: DomainSpec, decision) -> Dict[str, Any]:
     """What the agent concluded, and what it would choose if it had to (its "suggestion")."""
-    brief = (decision.decision_metadata or {}).get("review") or {}
+    meta = decision.decision_metadata or {}
+    brief = meta.get("review") or {}
     suggestion = brief.get("suggestion")
     agent_decision = _value(decision.initial_decision)
+    # without a brief the agent's reasoning is the reason; the English texts may be missing (older decisions)
+    reasons = brief.get("reasons") or ([decision.initial_reasoning] if decision.initial_reasoning else [])
+    reasons_en = brief.get("reasons_en") or ([] if brief.get("reasons") else
+                                             [meta["reasoning_en"]] if meta.get("reasoning_en") else [])
     return {
         "decision": agent_decision,
         "confidence": decision.initial_confidence,
@@ -60,8 +66,10 @@ def agent_view(spec: DomainSpec, decision) -> Dict[str, Any]:
         # the agent's choice when it decided itself, else what it leans to (if a human choice)
         "suggestion": agent_decision if agent_decision in spec.human_decisions
         else suggestion if suggestion in spec.human_decisions else None,
-        "reasons": brief.get("reasons") or ([decision.initial_reasoning] if decision.initial_reasoning else []),
+        "reasons": reasons,
         "checks": brief.get("checks") or [],
+        "reasons_en": reasons_en,
+        "checks_en": brief.get("checks_en") or [],
     }
 
 
@@ -80,6 +88,7 @@ async def inbox(db: AsyncSession, domains: Iterable[DomainSpec]) -> List[Dict[st
                 "waiting_since": case.processed_at or case.updated_at,
                 "confidence": view.get("confidence"), "suggestion": view.get("suggestion"),
                 "reason": (view.get("reasons") or [""])[0],
+                "reason_en": (view.get("reasons_en") or [""])[0],
             })
     return sorted(waiting, key=lambda item: item["waiting_since"] or datetime.min.replace(tzinfo=timezone.utc))
 
@@ -139,7 +148,7 @@ async def ask_agent(db: AsyncSession, spec: DomainSpec, case, question: str, lan
     finally:
         trace.finish(result.get("output", ""), {"agent_id": profile.id})
 
-    entry = {"type": "question", "question": question, "answer": result.get("output") or "",
+    entry = {"type": "question", "question": question, "answer": clean_for_display(result.get("output") or ""),
              "by": user.username, "at": _now(), "trace": trace.link()}
     _record(case, entry)
     await db.commit()

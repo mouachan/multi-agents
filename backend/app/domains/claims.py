@@ -1,5 +1,7 @@
 """Insurance claims: approve, deny, or hand over to a human (Finance profile)."""
-from app.domains.spec import DomainSpec, Evidence, ToolOutputs, fact, item, section
+from typing import List
+
+from app.domains.spec import DomainSpec, Evidence, Issue, ToolOutputs, fact, item, section
 from app.models.claim import Claim, ClaimDecision, ClaimDocument
 
 
@@ -32,6 +34,23 @@ def evidence(outputs: ToolOutputs) -> Evidence:
     ]
 
 
+NOT_COVERED = (("L'agent propose d'approuver alors que le calcul d'indemnisation ne trouve aucun contrat actif "
+                "couvrant ce sinistre{reason}.",
+                "The agent proposes to approve although the payout calculation finds no active contract covering "
+                "this claim{reason}."),
+               ("Vérifier les contrats du demandeur", "Check the claimant's contracts"))
+
+
+def consistency(outputs: ToolOutputs, decision: str) -> List[Issue]:
+    """An approval needs a contract covering the claim: the payout calculation says whether there is one."""
+    payout = outputs.get("compute_payout") or {}
+    if decision != "approve" or payout.get("covered") is not False:
+        return []
+    reason = f" ({payout['reason']})" if payout.get("reason") else ""
+    (fr, en), check = NOT_COVERED
+    return [((fr.format(reason=reason), en.format(reason=reason)), check)]
+
+
 CLAIMS = DomainSpec(
     name="claims",
     entity="claim",
@@ -58,6 +77,8 @@ CLAIMS = DomainSpec(
     review_decision="manual_review",
     human_decisions=["approve", "deny"],
     evidence=evidence,
+    consistency=consistency,
+    optional_tools=("search_knowledge_base",),
     pii_report=True,
     precedents_key="claims",
 )

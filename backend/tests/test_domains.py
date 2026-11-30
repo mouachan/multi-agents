@@ -143,3 +143,69 @@ async def test_the_request_does_not_carry_the_document(client, agent, fresh_data
         async with AsyncSessionLocal() as db:
             await db.delete(await db.get(domain.document_model, document_id))
             await db.commit()
+
+
+async def processed_with(client, agent, domain, decision, tool_calls):
+    """Process the first pending case of the domain with this answer of the agent; returns (case, decision)."""
+    case = await first_case(client, domain.name)
+    agent.answer.update(output="done", decision=decision, tool_calls=tool_calls)
+    await client.post(f"{API}/{domain.name}/{case['id']}/process")
+    await wait_for_jobs()
+    return ((await client.get(f"{API}/{domain.name}/{case['id']}")).json(),
+            (await client.get(f"{API}/{domain.name}/{case['id']}/decision")).json())
+
+
+async def test_a_failed_step_hands_the_case_to_a_person(client, agent, fresh_data, domain):
+    # the agent decided although a required step failed (its facts are missing)
+    first = domain.required_tools[0]
+    failed = {"name": first, "arguments": "{}", "output": "", "error": "step failed after 2 attempts"}
+    case, decision = await processed_with(client, agent, domain, {
+        "recommendation": domain.human_decisions[0], "confidence": 0.88, "reasoning": "Couvert"}, [failed])
+    assert case["status"] == domain.review_status
+    assert first in decision["review"]["reasons"][0] and first in decision["review"]["reasons_en"][0]
+    assert decision["review"]["suggestion"] == domain.human_decisions[0]
+
+
+async def test_a_tool_output_with_success_false_is_a_failed_step(client, agent, fresh_data, domain):
+    first = domain.required_tools[0]
+    case, decision = await processed_with(client, agent, domain, {
+        "recommendation": domain.human_decisions[0], "confidence": 0.9},
+        [tool_call(first, {"success": False, "error": "document not found"})])
+    assert case["status"] == domain.review_status and first in decision["review"]["reasons"][0]
+
+
+async def test_a_tool_about_another_case_hands_the_case_to_a_person(client, agent, fresh_data, domain):
+    # the model typed another case number in the tool arguments (e.g. the example of a docstring)
+    first = domain.required_tools[0]
+    case, decision = await processed_with(client, agent, domain, {
+        "recommendation": domain.human_decisions[0], "confidence": 0.95},
+        [tool_call(first, {"success": True, "claim_number": "OTHER-0001", "number": "OTHER-0001"})])
+    assert case["status"] == domain.review_status
+    assert "OTHER-0001" in decision["review"]["reasons"][0] and "another case" in decision["review"]["reasons_en"][0]
+
+
+async def test_an_unknown_decision_says_why(client, agent, fresh_data, domain):
+    case, decision = await processed_with(client, agent, domain, {"recommendation": "maybe", "confidence": 0.3}, [])
+    assert case["status"] == domain.review_status and "maybe" in decision["review"]["reasons_en"][0]
+
+
+async def test_a_failed_optional_tool_keeps_the_decision(client, agent, fresh_data):
+    from app.domains import get_domain
+    claims = get_domain("claims")
+    failed = {"name": "search_knowledge_base", "arguments": "{}", "output": "", "error": "timeout"}
+    case, _ = await processed_with(client, agent, claims, {"recommendation": "deny", "confidence": 0.9}, [failed])
+    assert case["status"] == claims.status_after("deny")
+
+
+async def test_a_claim_is_not_approved_without_a_covering_contract(client, agent, fresh_data):
+    from app.domains import get_domain
+    claims = get_domain("claims")
+    payout = {"success": True, "covered": False, "payout": 0.0, "reason": "no active Life contract for the claimant"}
+    case, decision = await processed_with(client, agent, claims, {"recommendation": "approve", "confidence": 0.95},
+                                          [tool_call("compute_payout", payout)])
+    assert case["status"] == claims.review_status
+    assert "no active Life contract" in decision["review"]["reasons_en"][0]
+    # a denial with the same facts stands
+    case, _ = await processed_with(client, agent, claims, {"recommendation": "deny", "confidence": 0.95},
+                                   [tool_call("compute_payout", payout)])
+    assert case["status"] == claims.status_after("deny")

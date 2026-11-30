@@ -70,7 +70,7 @@ export interface Decision {
   requires_manual_review: boolean
   agent: { decision: string; confidence?: number | null; reasoning?: string | null; decided_at?: string | null }
   reviewer: null | { decision: string; user: string; name?: string; decided_at: string; justification?: string | null }
-  review: { reasons?: string[]; checks?: string[]; suggestion?: string }
+  review: { reasons?: string[]; reasons_en?: string[]; checks?: string[]; checks_en?: string[]; suggestion?: string }
 }
 
 export interface Statistics {

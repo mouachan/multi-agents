@@ -8,6 +8,7 @@ Span tree visible in MLflow "GenAI apps & agents":
 """
 import json
 import logging
+import threading
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
@@ -20,6 +21,9 @@ from .config import AgentSettings
 logger = logging.getLogger(__name__)
 
 _tracer = None
+# After a cluster restart MLflow may answer after the agent starts: the setup is tried again in the
+# background (these waits, then every 5 min) instead of leaving the agent untraced for its whole life
+RETRY_SECONDS = (10, 20, 30, 60, 120, 300)
 
 
 def _experiment_id(settings: AgentSettings, retries: int = 5) -> str:
@@ -40,15 +44,29 @@ def _experiment_id(settings: AgentSettings, retries: int = 5) -> str:
             logger.warning("MLflow experiment '%s': HTTP %s %s", name, r.status_code, r.text[:200])
         except Exception as e:
             logger.warning("MLflow experiment resolution %d/%d: %s", attempt, retries, e)
-        time.sleep(3)
+        if attempt < retries:
+            time.sleep(3)
     return ""
 
 
 def init(settings: AgentSettings) -> None:
-    global _tracer
     if not settings.mlflow_tracking_uri:
         logger.info("Tracing disabled (MLFLOW_TRACKING_URI not set)")
         return
+    if not _setup(settings, retries=2):
+        threading.Thread(target=_setup_later, args=(settings,), name="mlflow-tracing-setup", daemon=True).start()
+
+
+def _setup_later(settings: AgentSettings) -> None:
+    attempt = 0
+    while not _setup(settings, retries=1):
+        time.sleep(RETRY_SECONDS[min(attempt, len(RETRY_SECONDS) - 1)])
+        attempt += 1
+
+
+def _setup(settings: AgentSettings, retries: int) -> bool:
+    """True once tracing is on, or when it cannot be (no OpenTelemetry): nothing left to retry."""
+    global _tracer
     try:
         from opentelemetry import trace
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -56,10 +74,10 @@ def init(settings: AgentSettings) -> None:
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-        experiment_id = _experiment_id(settings)
+        experiment_id = _experiment_id(settings, retries=retries)
         if not experiment_id:
-            logger.warning("Tracing disabled: MLflow experiment unavailable")
-            return
+            logger.warning("MLflow experiment unavailable — tracing off until it answers")
+            return False
         headers = mlflow_auth.headers(settings)
         headers["x-mlflow-experiment-id"] = experiment_id
         # The OTLP receiver is mounted at the server root, not under the UI prefix (/mlflow on RHOAI)
@@ -77,8 +95,13 @@ def init(settings: AgentSettings) -> None:
         # the experiment with traces without inputs/outputs.
         _tracer = provider.get_tracer(f"{settings.agent_id}-agent")
         logger.info("Tracing enabled → MLflow experiment %s", experiment_id)
+        return True
+    except ImportError as e:
+        logger.warning("OpenTelemetry packages not installed: %s", e)
+        return True
     except Exception as e:
         logger.warning("Tracing init failed: %s", e, exc_info=True)
+        return False
 
 
 def _j(value: Any) -> str:

@@ -31,6 +31,22 @@ async def test_inbox_lists_the_handed_over_cases(client, agent, fresh_data):
     assert entry == {**entry, "domain": "claims", "suggestion": "deny", "reason": "The closest precedent was denied"}
 
 
+async def test_the_brief_comes_in_english_when_the_agent_wrote_it(client, agent, fresh_data):
+    claim = await first_case(client, "claims")
+    agent.answer.update(output="needs a human", tool_calls=[], decision={
+        "recommendation": "manual_review", "confidence": 0.5, "reasoning": "Montant proche du plafond",
+        "review": {"reasons": ["Le précédent le plus proche a été refusé"], "reasons_en": ["The closest precedent was denied"],
+                   "checks": ["Vérifier la facture"], "checks_en": ["Check the invoice"], "suggestion": "deny"}})
+    await client.post(f"{API}/claims/{claim['id']}/process")
+    await wait_for_jobs()
+    brief = (await client.get(f"{API}/review/claims/{claim['id']}")).json()
+    assert brief["agent"]["reasons_en"] == ["The closest precedent was denied"]
+    assert brief["agent"]["checks_en"] == ["Check the invoice"]
+    entry = next(item for item in (await client.get(f"{API}/review/inbox")).json() if item["id"] == claim["id"])
+    assert entry["reason"] == "Le précédent le plus proche a été refusé"
+    assert entry["reason_en"] == "The closest precedent was denied"
+
+
 async def test_brief_explains_why_and_shows_the_evidence(client, agent, fresh_data):
     claim = await handed_over_claim(client, agent)
     brief = (await client.get(f"{API}/review/claims/{claim['id']}")).json()

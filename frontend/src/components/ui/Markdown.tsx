@@ -19,6 +19,7 @@ const PII_LABELS: Record<string, { fr: string; en: string }> = {
   EMAIL_ADDRESS: { fr: 'E-mail', en: 'Email' },
   PHONE_NUMBER: { fr: 'Téléphone', en: 'Phone' },
   FR_PHONE: { fr: 'Téléphone', en: 'Phone' },
+  INTL_PHONE: { fr: 'Téléphone', en: 'Phone' },
   IBAN_CODE: { fr: 'IBAN', en: 'IBAN' },
   FR_IBAN: { fr: 'IBAN', en: 'IBAN' },
   FR_NIR: { fr: 'N° sécu', en: 'Social security no.' },

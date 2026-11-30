@@ -35,9 +35,13 @@ SERVER_TOOLS = {
 }
 TOOL_TO_SERVER = {tool: server for server, tools in SERVER_TOOLS.items() for tool in tools}
 
-# Tool calls written as text by the model instead of function calling: [get_claim(id="x")]
-# or [{"name": "get_claim", "arguments": {...}}]
-_TEXT_TOOL_CALL = re.compile(r'\[\w+\(.*?\)\]|\[\s*\{\s*"name"\s*:\s*"\w+"\s*,\s*"arguments"\s*:', re.DOTALL)
+# Tool calls written as text by the model instead of function calling, for the tools we know:
+# [get_claim(id="x")], [ get_tender(...),\n get_tender_documents(...) ] (also escaped \[...\] in markdown),
+# [functions.get_claim(...)], or {"name": "get_claim", "arguments"|"parameters": {...}}
+_TOOL_NAMES = "|".join(sorted(TOOL_TO_SERVER, key=len, reverse=True))
+_TEXT_TOOL_CALL = re.compile(
+    rf'\\?\[\s*(?:\w+\.)?(?:{_TOOL_NAMES})\s*\('
+    rf'|"name"\s*:\s*"(?:{_TOOL_NAMES})"\s*,\s*"(?:arguments|parameters)"\s*:')
 
 
 def wrote_tool_calls_as_text(text: str) -> bool:
@@ -182,6 +186,11 @@ class OGXClient:
                     elif etype == "response.output_item.added" and item.get("type") == "mcp_call":
                         yield {"type": "tool_call", "name": item.get("name", ""),
                                "server": item.get("server_label", "")}
+
+                    elif etype == "response.output_item.done" and item.get("type") == "mcp_list_tools" \
+                            and item.get("error"):
+                        # without the tool list the model can only answer with text: retried by the caller
+                        raise RuntimeError(f"OGX could not list the MCP tools: {str(item['error'])[:300]}")
 
                     elif etype == "response.output_item.done" and item.get("type") == "mcp_call":
                         tc = self._tool_call(item)

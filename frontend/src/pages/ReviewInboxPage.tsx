@@ -33,7 +33,7 @@ export default function ReviewInboxPage() {
                 <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${ui.iconClass}`}><Icon className="h-5 w-5" /></div>
                 <div className="min-w-0 flex-1">
                   <p className="font-mono text-sm font-semibold text-ink">{item.number}</p>
-                  <p className="truncate text-sm text-ink-muted">{item.reason || '—'}</p>
+                  <p className="truncate text-sm text-ink-muted">{(locale === 'en' && item.reason_en) || item.reason || '—'}</p>
                 </div>
                 <div className="hidden shrink-0 items-center gap-3 md:flex">
                   {item.suggestion && (

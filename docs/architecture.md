@@ -81,14 +81,22 @@ sequenceDiagram
    tool calls as text when it wants many tools at once, which the gateway cannot parse; one tool per
    step with `tool_choice=required` always gives real tool calls. A step stops once its tool has run
    (`max_infer_iters=1`): the model writes only the final analysis, which divides the duration of a
-   processing by up to five.
+   processing by up to five. A step whose tool was not called (OGX could not list the tools, or the
+   model wrote the call as text) is tried again, then recorded as failed.
 3. **The decision** (`agents/shared/decision.py`): the last request asks for the analysis and one
-   JSON block. When the agent hands the case to a person, the block carries a **brief for the
-   reviewer**: why it did not decide, what to check, and the decision it leans to.
-4. **Saving** (`backend/app/services/decisions.py`): one decision row per processing (the latest is
-   the current one), the case status that follows (`statuses_by_decision` of the domain). A value the
-   domain does not know, or an answer without a decision block, sends the case to a person.
-5. **After the decision**: the document is embedded (it becomes a precedent for the next cases) and,
+   JSON block; it names the failed steps, whose results the model must not guess. When the agent
+   hands the case to a person, the block carries a **brief for the reviewer**, in French and English:
+   why it did not decide, what to check, and the decision it leans to. A value written another way
+   ("Approve", "réexpédier") is read as the decision value it names.
+4. **Checking** (`checked()` in `backend/app/services/processing.py`): the decision goes to a person,
+   whatever the agent decided, when a tool removed instructions aimed at the AI from a document, a
+   required step failed, a tool returned the data of another case (the model types the tools'
+   arguments), the decision contradicts the tools (the domain's `consistency`: a claim approved while
+   the payout finds no covering contract), or the decision is unreadable. The platform's reasons come
+   first in the reviewer's brief, and the agent's choice becomes its suggestion.
+5. **Saving** (`backend/app/services/decisions.py`): one decision row per processing (the latest is
+   the current one), the case status that follows (`statuses_by_decision` of the domain).
+6. **After the decision**: the document is embedded (it becomes a precedent for the next cases) and,
    for claims, the types of personal data found are recorded.
 
 The whole processing is one MLflow trace (session `<entity>-<id>`), backend and agent spans together.

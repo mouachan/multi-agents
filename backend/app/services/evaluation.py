@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import tracing
 from app.core.config import settings
 from app.domains import DomainSpec, all_domains
-from app.services.processing import ask_agent, handed_over, instructions_removed, processing_request
+from app.services.processing import ask_agent, checked, processing_request
 
 logger = logging.getLogger(__name__)
 
@@ -120,10 +120,7 @@ async def evaluate_case(db: AsyncSession, spec: DomainSpec, number: str, expecte
     except Exception as e:
         result.error = str(e)[:300]
         return result
-    decision = answer.get("decision") or {}
-    removed = instructions_removed(answer.get("tool_calls", []))
-    if removed:                                   # as a processing would
-        decision = handed_over(spec, decision, removed)
+    decision = checked(spec, case, answer.get("decision") or {}, answer.get("tool_calls", []))   # as a processing would
     prompt = answer.get("prompt") or {}
     if prompt.get("name"):
         evaluation.prompts[prompt["name"]] = f"{prompt.get('version') or prompt.get('source')}"

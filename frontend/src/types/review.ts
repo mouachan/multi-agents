@@ -12,6 +12,8 @@ export interface InboxItem {
   suggestion?: string | null
   /** the main reason it handed the case over */
   reason: string
+  /** the same in English (empty for older decisions) */
+  reason_en?: string
 }
 
 /** What the agent concluded and why it needs a human */
@@ -22,6 +24,9 @@ export interface AgentView {
   suggestion?: string | null
   reasons: string[]
   checks: string[]
+  /** the same in English (empty for older decisions: the French ones are shown) */
+  reasons_en?: string[]
+  checks_en?: string[]
 }
 
 export type JournalEntry =
