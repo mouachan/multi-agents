@@ -28,7 +28,7 @@ What the demo shows:
 
 ## Demo video
 
-[![Demo video: agentic AI on Red Hat AI](https://img.youtube.com/vi/5Xy7TIOXdyw/maxresdefault.jpg)](https://www.youtube.com/watch?v=5Xy7TIOXdyw)
+[![Demo video: agentic AI on Red Hat AI](https://img.youtube.com/vi/wxFQGGNqeCk/maxresdefault.jpg)](https://www.youtube.com/watch?v=wxFQGGNqeCk)
 
 A tour of about 4 minutes in 8 chapters: Models-as-a-Service, the agents and MCP servers in the OpenShift AI
 hub, a claim, a tender and a complaint processed by the agents, the human review, the chat and its execution
