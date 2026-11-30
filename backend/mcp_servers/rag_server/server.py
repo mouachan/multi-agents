@@ -13,6 +13,7 @@ The company's reference data (references, past tenders, capabilities) and the kn
 personal data: their tools are declared personal_data=False, their results do not go through NeMo
 (masking a page of text takes seconds).
 """
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from shared.cases import CLAIMS, COMPLAINTS, case_text, domain_of, find_case
@@ -37,6 +38,23 @@ async def _search_text(text_or_number: str, name: str) -> Tuple[str, Optional[st
 async def _nearest(sql: str, text: str, **params) -> List[Row]:
     """Rows of the query ordered by similarity to the text (the query uses :vector)."""
     return await fetch_all(sql, vector=as_vector(await embed(text)), **params)
+
+
+async def _categories(value: Optional[str], table: str) -> Optional[List[str]]:
+    """The categories of a category filter that exist in the table, None for no filter.
+
+    The model sometimes writes several ("certification,materiel,personnel": the list of the docstring)
+    or one that does not exist, which would filter out everything: the unknown ones are ignored, and
+    with none left the search is not filtered. SQL: CATEGORY_FILTER.
+    """
+    wanted = {c.strip().lower() for c in re.split(r"[,;|/]", value or "") if c.strip()}
+    if not wanted:
+        return None
+    rows = await fetch_all(f"SELECT DISTINCT category FROM {table} WHERE is_active AND category IS NOT NULL")
+    return [row["category"] for row in rows if row["category"].lower() in wanted] or None
+
+
+CATEGORY_FILTER = "(CAST(:categories AS text[]) IS NULL OR category = ANY(CAST(:categories AS text[])))"
 
 
 def similarity(column: str = "embedding") -> str:
@@ -121,12 +139,13 @@ async def search_knowledge_base(query: str, top_k: int = 5, category: Optional[s
     Args:
         query: What to search for
         top_k: Maximum number of articles (default 5)
-        category: Optional category filter
+        category: Optional, one category to keep (leave it out to search them all)
     """
     articles = await _nearest(f"""
         SELECT title, content, category, {similarity()} AS similarity_score FROM knowledge_base
-        WHERE is_active AND embedding IS NOT NULL AND (CAST(:category AS text) IS NULL OR category = :category)
-        {by_similarity()} LIMIT :limit""", required(query, "query"), category=category, limit=min(max(top_k, 1), 50))
+        WHERE is_active AND embedding IS NOT NULL AND {CATEGORY_FILTER}
+        {by_similarity()} LIMIT :limit""", required(query, "query"),
+        categories=await _categories(category, "knowledge_base"), limit=min(max(top_k, 1), 50))
     return {"articles": articles, "total_found": len(articles)}
 
 
@@ -181,16 +200,17 @@ async def retrieve_capabilities(required_capabilities: str, category: Optional[s
 
     Args:
         required_capabilities: A tender number (e.g. AO-2026-IDF-001) or the capabilities needed
-        category: Optional category filter (certification, materiel, personnel)
+        category: Optional, ONE category to keep: certification, materiel or personnel (leave it out
+            to search them all)
         top_k: Maximum number of capabilities (default 10)
     """
     text, _ = await _search_text(required_capabilities, "required_capabilities")
     capabilities = await _nearest(f"""
         SELECT name, category, LEFT(description, 150) AS description, valid_until, region, availability,
                {similarity()} AS similarity
-        FROM company_capabilities WHERE is_active AND embedding IS NOT NULL
-          AND (CAST(:category AS text) IS NULL OR category = :category)
-        {by_similarity()} LIMIT :limit""", text, category=category, limit=min(max(top_k, 1), 50))
+        FROM company_capabilities WHERE is_active AND embedding IS NOT NULL AND {CATEGORY_FILTER}
+        {by_similarity()} LIMIT :limit""", text,
+        categories=await _categories(category, "company_capabilities"), limit=min(max(top_k, 1), 50))
     return {"capabilities": capabilities, "total_found": len(capabilities)}
 
 
@@ -203,14 +223,15 @@ async def search_courrier_knowledge(query: str, category: str = "", limit: int =
 
     Args:
         query: What to search for (e.g. "tarif colissimo international")
-        category: Optional category filter (tarifs, delais, emballage, douane, remboursement)
+        category: Optional, ONE category to keep: tarifs, delais, emballage, douane, remboursement or
+            services (leave it out to search them all)
         limit: Maximum number of articles (default 5)
     """
     articles = await _nearest(f"""
         SELECT title, content, category, tags, {similarity()} AS similarity_score FROM courrier_knowledge_base
-        WHERE is_active AND embedding IS NOT NULL AND (CAST(:category AS text) IS NULL OR category = :category)
-        {by_similarity()} LIMIT :limit""",
-        required(query, "query"), category=category.strip() or None, limit=min(max(limit, 1), 20))
+        WHERE is_active AND embedding IS NOT NULL AND {CATEGORY_FILTER}
+        {by_similarity()} LIMIT :limit""", required(query, "query"),
+        categories=await _categories(category, "courrier_knowledge_base"), limit=min(max(limit, 1), 20))
     return {"articles": articles, "total_found": len(articles)}
 
 

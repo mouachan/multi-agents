@@ -70,7 +70,7 @@ rag:
     required: false
   - name: category
     type: string
-    description: Optional category filter
+    description: Optional, one category to keep (leave it out to search them all)
     required: false
 - name: retrieve_similar_references
   description: 'Find the company''s past projects (references) similar to a tender: client, type of works, amount,
@@ -109,7 +109,8 @@ rag:
     required: true
   - name: category
     type: string
-    description: Optional category filter (certification, materiel, personnel)
+    description: 'Optional, ONE category to keep: certification, materiel or personnel (leave it out to search
+      them all)'
     required: false
   - name: top_k
     type: integer
@@ -125,7 +126,8 @@ rag:
     required: true
   - name: category
     type: string
-    description: Optional category filter (tarifs, delais, emballage, douane, remboursement)
+    description: 'Optional, ONE category to keep: tarifs, delais, emballage, douane, remboursement or services
+      (leave it out to search them all)'
     required: false
   - name: limit
     type: integer

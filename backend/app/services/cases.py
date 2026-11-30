@@ -1,8 +1,9 @@
 """How a case is described: to the agent (the processing request) and to the UI (the API)."""
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import inspect
 
+from app.core import tracing
 from app.domains import DomainSpec
 from app.domains.spec import fact, section
 from app.models.case import CaseColumns
@@ -43,8 +44,15 @@ def case_to_api(spec: DomainSpec, case) -> Dict[str, Any]:
         "processing_steps": meta.get("processing_steps", []),
         # the facts of the last processing, taken from the agent's tool outputs (the domain's evidence())
         "evidence": evidence(spec, case) if meta.get("processing_steps") else [],
-        "trace": meta.get("trace"),     # MLflow trace of the last processing
+        "trace": trace(meta.get("trace")),     # MLflow trace of the last processing
     }
+
+
+def trace(saved: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The MLflow trace of a processing, with its link built anew (the older links lack the workspace)."""
+    if not saved or not saved.get("mlflow_trace_id"):
+        return saved
+    return {**saved, "mlflow_url": tracing.trace_link(saved["mlflow_trace_id"]) or saved.get("mlflow_url")}
 
 
 def evidence(spec: DomainSpec, case) -> List[Dict[str, Any]]:

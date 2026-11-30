@@ -20,7 +20,6 @@ from typing import Any, Dict, List, Optional
 
 from app.core import tracing
 from app.core.auth import current_username
-from app.core.config import settings
 
 # Events kept in the application trace (text deltas and heartbeats are not)
 TRACE_EVENTS = {"routing", "agent_resolved", "a2a", "guardrails", "governance", "tool_call", "tool_result", "error"}
@@ -55,12 +54,7 @@ class TurnTrace:
 
     def link(self) -> Dict[str, Optional[str]]:
         """MLflow trace id and UI link, sent to the UI in the done event."""
-        experiment = tracing.experiment_id()
-        url = None
-        if self.mlflow_trace_id and experiment and settings.mlflow_ui_url:
-            url = (f"{settings.mlflow_ui_url.rstrip('/')}/#/experiments/{experiment}/traces"
-                   f"?selectedEvaluationId={self.mlflow_trace_id}")
-        return {"mlflow_trace_id": self.mlflow_trace_id, "mlflow_url": url}
+        return {"mlflow_trace_id": self.mlflow_trace_id, "mlflow_url": tracing.trace_link(self.mlflow_trace_id)}
 
     def start_a2a(self, agent_id: str) -> Optional[str]:
         """Open the span of the A2A call; returns the traceparent to send to the agent."""

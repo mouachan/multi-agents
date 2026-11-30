@@ -20,7 +20,6 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import get_profile
@@ -36,7 +35,6 @@ from app.services.turn_trace import TurnTrace
 
 logger = logging.getLogger(__name__)
 
-OCR_PREVIEW_CHARS = 4000   # OCR text already known, given to the agent with the request
 INJECTION_REASON = ("Le document contient {count} instruction(s) destinée(s) à l'IA, retirée(s) avant l'analyse "
                     "(tentative de manipulation) : vérifier le document avant de décider.")
 
@@ -45,16 +43,15 @@ def job_name(spec: DomainSpec, case_id) -> str:
     return f"process-{spec.entity}-{case_id}"
 
 
-async def processing_request(db: AsyncSession, spec: DomainSpec, case) -> str:
-    """The message sent to the agent: what to do (prompt file), the case data, the OCR text if known."""
+def processing_request(spec: DomainSpec, case) -> str:
+    """The message sent to the agent: what to do (prompt file) and the case data.
+
+    Not the document: the agent reads it with the document tool of the workflow, whose result has the
+    instructions aimed at the AI removed (MCP servers' shared/injection.py). Sent here as it is, such
+    an instruction would reach the model, and NeMo's input rail would refuse the whole request.
+    """
     lines = [load_prompt(spec.message_file), "", f"# {spec.label} {case_number(spec, case)}"]
     lines += [f"- {key}: {value}" for key, value in case_data(spec, case).items() if value not in (None, "")]
-    document = (await db.execute(
-        select(spec.document_model).where(getattr(spec.document_model, spec.fk) == case.id)
-        .order_by(spec.document_model.created_at.desc()).limit(1)
-    )).scalar_one_or_none()
-    if document and document.raw_ocr_text:
-        lines += ["", "## Document (OCR text)", document.raw_ocr_text[:OCR_PREVIEW_CHARS]]
     return "\n".join(lines)
 
 
@@ -141,7 +138,7 @@ async def process_case(db: AsyncSession, spec: DomainSpec, case_id) -> None:
     case = await db.get(spec.model, case_id)
     started = time.monotonic()
     try:
-        result = await ask_agent(spec, case, await processing_request(db, spec, case))
+        result = await ask_agent(spec, case, processing_request(spec, case))
         decision = result.get("decision") or {}
         removed = instructions_removed(result.get("tool_calls", []))
         if removed:

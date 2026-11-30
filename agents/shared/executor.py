@@ -51,7 +51,7 @@ from google.protobuf import json_format, struct_pb2
 
 from . import spiffe_auth, tracing
 from .config import AgentSettings
-from .decision import final_request, parse_decision
+from .decision import final_request, parse_masked_decision
 from .guardrails import Guardrails, blocked_message
 from .ogx_client import OGXClient, QuotaExceeded, wrote_tool_calls_as_text
 from .prompts import PromptStore, render
@@ -90,6 +90,8 @@ GUIDED_FIRST_STEP = ("\n\nAutomated processing, step {i}/{n}: call the {tool} to
                      "request, with the identifiers given above.")
 GUIDED_NEXT_STEP = "Step {i}/{n}: call the {tool} tool now for this request."
 GUIDED_STEP_ATTEMPTS = 2
+# A whole answer: Llama via the MaaS sometimes sends truncated tool-call arguments, twice in a row
+ANSWER_ATTEMPTS = 3
 
 # Shown in the UI for each tool call: its arguments, and the sandbox execution when the tool ran code
 # in the OpenShell sandbox (run_python, or "sandbox_run" in the output of e.g. compute_payout).
@@ -181,10 +183,15 @@ class DomainAgentExecutor(AgentExecutor):
                 await updater.add_artifact([new_text_part(output)], artifact_id="response",
                                            name="response", append=False, last_chunk=True)
             await self._guardrails_event(updater, "output", checked_output)
+            decision = {}
+            if meta.get("mode") == "process":
+                # the model's own answer only when the rails let it through (decision.py)
+                raw = (result.get("output") or "") if checked_output["allowed"] else ""
+                decision = parse_masked_decision(output, raw, meta.get("decision_values") or [])
 
             final = {
                 "output": output,
-                "decision": parse_decision(output) if meta.get("mode") == "process" else {},
+                "decision": decision,
                 "tool_calls": result["tool_calls"],
                 "response_id": result["response_id"],
                 "model": result["model"],
@@ -256,18 +263,22 @@ class DomainAgentExecutor(AgentExecutor):
                                            tool_choice="required", max_tool_calls=1)
             return await self._respond(updater, model, instructions, message, tools, previous)
 
-        try:
-            result = await run(model)
-        except RuntimeError as e:
-            # OGX failed (e.g. malformed tool-call arguments): once more, with the other model if any
-            fallback = next((m for m in (self.settings.ogx_process_model, self.settings.ogx_default_model)
-                             if m and m != model), model)
-            logger.warning("OGX response failed with %s (%s) — retrying with %s", model, e, fallback)
-            await updater.update_status(TaskState.TASK_STATE_WORKING, _message(
-                f"fallback to {fallback}",
-                metadata={"event": "fallback", "from": model, "to": fallback, "reason": str(e)[:200]}))
-            model = fallback
-            result = await run(model)
+        for attempt in range(1, ANSWER_ATTEMPTS + 1):
+            try:
+                result = await run(model)
+                break
+            except RuntimeError as e:
+                # OGX failed (e.g. malformed tool-call arguments): again, with the other model if any
+                if attempt == ANSWER_ATTEMPTS:
+                    raise
+                fallback = next((m for m in (self.settings.ogx_process_model, self.settings.ogx_default_model)
+                                 if m and m != model), model)
+                logger.warning("OGX response failed with %s (%s) — attempt %d/%d with %s",
+                               model, e, attempt + 1, ANSWER_ATTEMPTS, fallback)
+                await updater.update_status(TaskState.TASK_STATE_WORKING, _message(
+                    f"fallback to {fallback}",
+                    metadata={"event": "fallback", "from": model, "to": fallback, "reason": str(e)[:200]}))
+                model = fallback
 
         if not result["tool_calls"] and wrote_tool_calls_as_text(result["output"]):
             logger.warning("Model wrote tool calls as text — retrying with function calling")

@@ -14,10 +14,17 @@ analysis, then one JSON block. parse_decision() reads that block back; the backe
                       suggestion  the decision the agent leans to (one of metadata "human_decisions"), or null
 
 An answer without a readable block has no recommendation: the backend then hands the case to a reviewer.
+
+The block is read from the answer the output rails let through (personal data masked). The rails can
+take a decision value for personal data (GLiNER reads "rembourser" as a name: "[PERSON]"):
+parse_masked_decision() then takes the recommendation from the model's own answer.
 """
 import json
+import logging
 import re
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 FINAL_REQUEST = """All workflow tools have returned. This request comes from the automated processing
 pipeline, not from a chat: write your analysis based on the tool results{optional}, then end your
@@ -62,6 +69,22 @@ def parse_decision(answer: str) -> Dict[str, Any]:
         "reasoning_en": str(data.get("reasoning_en") or ""),
         "review": _review(data.get("review")),
     }
+
+
+def parse_masked_decision(shown: str, raw: str, decision_values: List[str]) -> Dict[str, Any]:
+    """The decision of an answer that went through the output rails (shown: the masked answer, raw: the
+    model's own). When the masked block has no valid decision value, the recommendation and the
+    confidence come from the raw block: a decision value or a number, no personal data. The texts
+    (reasoning, review) always come from the masked answer: they are shown to the users."""
+    decision = parse_decision(shown)
+    if decision["recommendation"] in decision_values or not raw:
+        return decision
+    original = parse_decision(raw)
+    if original["recommendation"] not in decision_values:
+        return decision
+    logger.warning("The output rails masked the decision value (%s): taken from the model's answer (%s)",
+                   decision["recommendation"], original["recommendation"])
+    return {**decision, "recommendation": original["recommendation"], "confidence": original["confidence"]}
 
 
 def _is_decision(data: Any) -> bool:

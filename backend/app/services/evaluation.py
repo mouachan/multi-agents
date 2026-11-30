@@ -115,7 +115,7 @@ async def evaluate_case(db: AsyncSession, spec: DomainSpec, number: str, expecte
         result.error = "case not found"
         return result
     try:
-        answer = await ask_agent(spec, case, await processing_request(db, spec, case),
+        answer = await ask_agent(spec, case, processing_request(spec, case),
                                  prompt_alias=evaluation.prompt_alias, session=f"evaluation-{evaluation.started_at}")
     except Exception as e:
         result.error = str(e)[:300]
@@ -176,9 +176,7 @@ async def log_run(evaluation: Evaluation) -> Optional[str]:
     except Exception as e:
         logger.warning("Evaluation not logged in MLflow: %s", e)
         return None
-    if not settings.mlflow_ui_url:
-        return None
-    return f"{settings.mlflow_ui_url.rstrip('/')}/#/experiments/{experiment_id}/runs/{run['run_id']}"
+    return tracing.mlflow_ui_link(f"/experiments/{experiment_id}/runs/{run['run_id']}")
 
 
 async def _experiment(client: httpx.AsyncClient, base: str) -> str:

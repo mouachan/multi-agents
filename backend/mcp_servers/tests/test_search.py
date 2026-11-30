@@ -44,3 +44,16 @@ async def test_knowledge_bases(servers):
 async def test_an_unknown_case_number_is_refused(servers):
     result = await call(servers["rag"], "retrieve_similar_claims", claim_text="CLM-1999-9999")
     assert result["success"] is False and "not found" in result["error"]
+
+async def test_a_category_filter_written_wrong_does_not_hide_every_capability(servers):
+    number = (await fetch_one("SELECT tender_number AS number FROM tenders ORDER BY tender_number LIMIT 1"))["number"]
+    search = lambda category: call(servers["rag"], "retrieve_capabilities", required_capabilities=number,
+                                   category=category, top_k=50)
+    # the list of the docstring as one value (written so by Llama), a category that does not exist
+    everything = await search(None)
+    for category in ("certification,materiel,personnel", "construction"):
+        result = await search(category)
+        assert result["success"] and result["total_found"] == everything["total_found"] > 0, (category, result)
+    assert {c["category"] for c in (await search("Certification"))["capabilities"]} == {"certification"}
+    assert {c["category"] for c in (await search("certification, personnel"))["capabilities"]} == {
+        "certification", "personnel"}

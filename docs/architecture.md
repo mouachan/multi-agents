@@ -73,9 +73,10 @@ sequenceDiagram
 ```
 
 1. **The request** (`backend/app/services/processing.py`): the domain's message file
-   (`helm/multi-agents/files/prompts/backend/<domain>-processing-message.txt`), the case data, and the
-   OCR text when it is already known. The metadata lists the tools to run, in order, and the decisions
-   the agent may take.
+   (`helm/multi-agents/files/prompts/backend/<domain>-processing-message.txt`) and the case data, not
+   the document: the agent reads it with the document tool of the workflow, which removes the
+   instructions aimed at the AI (see *Prompt injection*). The metadata lists the tools to run, in
+   order, and the decisions the agent may take.
 2. **The guided workflow** (`agents/shared/executor.py`): one model call per tool. Llama writes several
    tool calls as text when it wants many tools at once, which the gateway cannot parse; one tool per
    step with `tool_choice=required` always gives real tool calls. A step stops once its tool has run

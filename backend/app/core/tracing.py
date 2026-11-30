@@ -8,7 +8,7 @@ request), so one turn is one MLflow trace in experiment MLFLOW_EXPERIMENT_NAME.
 import json
 import logging
 import os
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 import time
 from typing import Dict, List, Optional
 
@@ -209,6 +209,26 @@ def traceparent(span) -> Optional[str]:
     carrier: Dict[str, str] = {}
     TraceContextTextMapPropagator().inject(carrier, context=trace.set_span_in_context(span))
     return carrier.get("traceparent")
+
+
+def mlflow_ui_link(route: str) -> Optional[str]:
+    """Link to a page of the MLflow UI (route: what follows "#", e.g. /experiments/3/runs/<id>).
+
+    The UI of OpenShift AI reads the workspace in the query string of the page, before the "#":
+    without it the UI opens the default workspace, where the experiment does not exist (MLflow home).
+    """
+    if not settings.mlflow_ui_url:
+        return None
+    workspace = f"?workspace={quote(settings.mlflow_rhoai_workspace)}" if settings.mlflow_rhoai_workspace else ""
+    return f"{settings.mlflow_ui_url.rstrip('/')}/{workspace}#{route}"
+
+
+def trace_link(trace_id: Optional[str]) -> Optional[str]:
+    """Link to a trace: the traces of the experiment, with this one open (whatever its date)."""
+    if not trace_id or not _experiment_id:
+        return None
+    return mlflow_ui_link(f"/experiments/{_experiment_id}/traces"
+                          f"?selectedEvaluationId={quote(trace_id)}&startTimeLabel=ALL")
 
 
 def mlflow_trace_id(span) -> Optional[str]:

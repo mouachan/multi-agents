@@ -19,6 +19,18 @@ Common causes:
 - **401/403 from the MaaS gateway**: the `maas-api-key` Secret is missing or expired (`models.maas.keyExpiration`), or the `MaaSSubscription` does not list the model.
 - **Embedding errors**: embeddings are served by the external MaaS (`maas-direct` provider) — check `models.external.host` and `secrets.maasExternalApiKey`. The model id must match exactly (`nomic-embed-text-v1-5` with hyphens, not dots).
 - **TLS errors**: with a self-signed MaaS gateway keep `models.maas.tlsVerify: false`.
+- **Every model call fails after about 60 s** (OGX logs `RemoteProtocolError: ... incomplete chunked read`,
+  the agents `OGX response failed: An unexpected error occurred`): the external MaaS refuses the key of the
+  external models (`Authentication Error, Key is blocked`). `/v1/models` still answers 200, so test a real
+  completion from the OGX pod:
+  ```bash
+  oc exec -n <NAMESPACE> deploy/ogx -- sh -c 'curl -sk -H "Authorization: Bearer $MAAS_API_KEY" \
+    -H "Content-Type: application/json" https://maas.<apps-domain>/v1/chat/completions \
+    -d "{\"model\": \"llama-scout-17b\", \"messages\": [{\"role\": \"user\", \"content\": \"Say OK\"}]}"'
+  ```
+  Fix: a valid key in `secrets.maasExternalApiKey` (`helm upgrade ... --reset-then-reuse-values
+  --set-string secrets.maasExternalApiKey=<key>`); the MaaS gateway takes it at once, OGX and the
+  guardrails read it as an environment variable: `oc rollout restart deploy/ogx deploy/multi-agents-guardrails`.
 
 ## A2A Agent Calls Fail
 
@@ -30,6 +42,11 @@ oc exec -n <NAMESPACE> deploy/backend -- curl -s http://claims-agent:8090/health
 
 Common issues:
 - **401 / 403 with SPIFFE enabled**: the backend has no SPIFFE CSI socket (ZTWIM not installed, or installed in `openshift-operators`), or the caller is not `/ns/<ns>/sa/backend`.
+- **Agents not ready after a cluster restart** (`SPIFFE socket file "/spiffe-workload-api/spire-agent.sock" does
+  not exist`, startup probe failures): the SPIRE agents start with a trust bundle the restarted SPIRE server
+  no longer signs (`x509: certificate signed by unknown authority`, `Trust Bundle and Server dont agree`).
+  They bootstrap again by themselves about ten minutes later, then the A2A agents become ready:
+  `oc get pods -n zero-trust-workload-identity-manager`.
 - **Unknown profile**: the backend's agent profile id must match a profile of the agent (`agents/<domain>-agent/agent.py`).
 - **Empty prompt**: MLflow unreachable and no ConfigMap fallback — check `oc logs job/prompt-sync`.
 
