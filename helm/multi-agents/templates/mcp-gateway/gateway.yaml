@@ -4,6 +4,8 @@ Dedicated (isolated) Gateway for this namespace's MCP Gateway instance
 (Kuadrant "isolated gateway deployment"): the shared mcp-system Gateway is left untouched.
   - listener "mcp"  : client-facing endpoint (OGX / agents), hostname = in-cluster Service FQDN
   - listener "mcps" : internal wildcard used by MCPServerRegistration HTTPRoutes
+  - listener "mcp-external" (mcpGateway.external.enabled): the external hostname, reached
+    through an OpenShift Route (external.yaml)
 */}}
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -34,4 +36,13 @@ spec:
       allowedRoutes:
         namespaces:
           from: Same
+    {{- if .Values.mcpGateway.external.enabled }}
+    - name: mcp-external
+      hostname: {{ include "multi-agents.mcpGateway.externalHost" . | quote }}
+      port: {{ .Values.mcpGateway.listenerPort }}
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+    {{- end }}
 {{- end }}

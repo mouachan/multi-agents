@@ -105,6 +105,7 @@ docs/*.md
 !docs/code-guide.md
 !docs/configuration.md
 !docs/troubleshooting.md
+!docs/kaiden.md
 openshift/llama-32-3b-instruct/README.md
 openshift/README-OPENSHIFT-AI.md
 

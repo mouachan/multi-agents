@@ -26,6 +26,16 @@ helm lint only logs these failures.
 {{- $errors = append $errors "secrets.maasExternalApiKey is a placeholder and no Secret maas-external-credentials holds a key: --set secrets.maasExternalApiKey=<key> at the first install" -}}
 {{- end -}}
 {{- end -}}
+{{- if and $v.mcpGateway.enabled $v.mcpGateway.external.enabled (not $v.auth.enabled) -}}
+{{- $errors = append $errors "mcpGateway.external.enabled requires auth.enabled: without it the tools would be reachable from outside the cluster without a token" -}}
+{{- end -}}
+{{- $registry := $v.mcpGateway.external.registry -}}
+{{- if and $registry.enabled (not $v.mcpGateway.external.enabled) -}}
+{{- $errors = append $errors "mcpGateway.external.registry.enabled requires mcpGateway.external.enabled: its only entry is the external gateway" -}}
+{{- end -}}
+{{- if and $registry.enabled (gt (len $registry.description) 100) -}}
+{{- $errors = append $errors "mcpGateway.external.registry.description: 100 characters at most (MCP server schema)" -}}
+{{- end -}}
 
 {{- /* ---------------------------------------------------------------- operator APIs */}}
 {{- if not $v.global.skipApiChecks -}}

@@ -76,6 +76,10 @@ tool call, `auth.agentTools`). Administrators give profiles on the admin page, o
   subscription (`<subscriptionName>-users`). To show a quota live, lower one profile's limit (e.g.
   `--set auth.profiles.logistics.tokenQuota.limit=30000`): after a processing or a few chat
   answers, its members get the quota message while the other profiles keep working.
+* **Developers' workstations.** `mcpGateway.external.enabled` opens the MCP Gateway outside the
+  cluster with the same checks (OpenShift token, each tool call against the profile), and
+  `mcpGateway.external.registry.enabled` publishes it in an MCP registry for Kaiden:
+  [kaiden.md](kaiden.md).
 
 ## Agents (A2A)
 

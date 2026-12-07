@@ -34,6 +34,35 @@ spec:
         code: 401
         body:
           value: '{"error":"Unauthorized","message":"An OpenShift user token is required"}'
+{{- if .Values.mcpGateway.external.enabled }}
+---
+# the same for the "mcp-external" listener (mcp-gateway/external.yaml)
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: mcp-gateway-users-external
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ .Values.mcpGateway.gatewayName }}
+    sectionName: mcp-external
+  when:
+    - predicate: "!request.path.contains('/.well-known')"
+  rules:
+    authentication:
+      openshift-users:
+        kubernetesTokenReview:
+          audiences: ["https://kubernetes.default.svc"]
+    response:
+      unauthenticated:
+        code: 401
+        body:
+          value: '{"error":"Unauthorized","message":"An OpenShift user token is required"}'
+{{- end }}
 ---
 apiVersion: kuadrant.io/v1
 kind: AuthPolicy

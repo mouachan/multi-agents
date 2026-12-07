@@ -1,0 +1,74 @@
+{{- if and .Values.mcpGateway.enabled .Values.mcpGateway.external.enabled }}
+{{- /*
+The MCP Gateway from outside the cluster (developer tools): https://<externalHost>/mcp
+  OpenShift Route (TLS edge) -> Gateway Service :80, Host <externalHost> -> listener "mcp-external"
+  -> this HTTPRoute -> broker. The rules are those of "mcp-gateway-route", which the mcp-gateway
+  controller manages for the "mcp" listener only. The ext_proc router covers the whole port, so
+  tools/call goes through the "mcps" listener and its per-profile check as in the cluster.
+  User token check: AuthPolicy mcp-gateway-users-external (auth/mcp-authpolicy.yaml).
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $host := include "multi-agents.mcpGateway.externalHost" . }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp-gateway-external-route
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: mcp-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Values.mcpGateway.gatewayName }}
+      namespace: {{ $ns }}
+      sectionName: mcp-external
+  hostnames:
+    - {{ $host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: ["mcp-init-host", "router-key"]
+      backendRefs:
+        - kind: Service
+          name: mcp-gateway
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /.well-known/oauth-protected-resource
+      backendRefs:
+        - kind: Service
+          name: mcp-gateway
+          port: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: mcp-gateway
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: mcp-gateway
+  annotations:
+    haproxy.router.openshift.io/timeout: {{ .Values.mcpGateway.external.routeTimeout }}
+spec:
+  host: {{ $host }}
+  to:
+    kind: Service
+    name: {{ printf "%s-%s" .Values.mcpGateway.gatewayName .Values.mcpGateway.gatewayClassName }}
+    weight: 100
+  port:
+    targetPort: mcp
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+{{- end }}

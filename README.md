@@ -142,6 +142,7 @@ Where to change what, and how to add a tool or a domain: [docs/code-guide.md](do
 * [docs/architecture.md](docs/architecture.md) — components, processing, human review, chat, personal data, access control
 * [docs/code-guide.md](docs/code-guide.md) — code layout, conventions, common changes, tests
 * [docs/configuration.md](docs/configuration.md) — models, access profiles, agents, prompts, guardrails, tracing
+* [docs/kaiden.md](docs/kaiden.md) — developers: a coding agent in Kaiden on the platform's models (MaaS) and tools (MCP Gateway)
 * [RHOAI-3.5-SETUP.md](RHOAI-3.5-SETUP.md) — installation on OpenShift AI 3.5, verification, known limitations
 * [docs/troubleshooting.md](docs/troubleshooting.md)
 

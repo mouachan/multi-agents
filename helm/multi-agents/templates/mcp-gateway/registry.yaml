@@ -1,0 +1,119 @@
+{{- if and .Values.mcpGateway.enabled .Values.mcpGateway.external.enabled .Values.mcpGateway.external.registry.enabled }}
+{{- /*
+MCP registry for Kaiden: https://<registryHost>/v0/servers, the format of the official MCP Registry
+(schema 2025-09-29). One entry: the external MCP Gateway (external.yaml). Kaiden asks for the
+{openshift_token} variable when the server is installed, calls the gateway with it from the
+workstation, and gives the URL and header to the agent of the sandbox (opencode.json "remote").
+Served as a static file by nginx; the query parameters Kaiden adds (version, updated_since,
+cursor) are ignored: there is a single page.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $r := .Values.mcpGateway.external.registry }}
+{{- $header := dict "name" "Authorization" "value" "Bearer {openshift_token}" "description" "Your OpenShift token: the gateway gives the tools of your profile" "isRequired" true "isSecret" false "format" "string" "variables" (dict "openshift_token" (dict "description" "OpenShift token (oc whoami -t)" "isRequired" true "isSecret" true "format" "string")) }}
+{{- $remote := dict "type" "streamable-http" "url" (printf "https://%s/mcp" (include "multi-agents.mcpGateway.externalHost" .)) "headers" (list $header) }}
+{{- $server := dict "$schema" "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json" "name" $r.serverName "title" $r.title "description" $r.description "version" .Chart.AppVersion "remotes" (list $remote) }}
+{{- $meta := dict "io.modelcontextprotocol.registry/official" (dict "status" "active" "publishedAt" $r.publishedAt "updatedAt" $r.publishedAt "isLatest" true) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-registry
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: mcp-registry
+data:
+  servers: |
+    {{- dict "servers" (list (dict "server" $server "_meta" $meta)) "metadata" (dict "count" 1) | toPrettyJson | nindent 4 }}
+  json.conf: |
+    location /v0/ { default_type application/json; }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-registry
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: mcp-registry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-registry
+  template:
+    metadata:
+      labels:
+        app: mcp-registry
+    spec:
+      containers:
+        - name: nginx
+          image: {{ include "multi-agents.image" (dict "root" . "image" $r.image) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command: ["nginx", "-g", "daemon off;"]
+          ports:
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: registry
+              mountPath: /opt/app-root/src/v0      # GET /v0/servers
+              readOnly: true
+            - name: conf
+              mountPath: /opt/app-root/etc/nginx.default.d
+              readOnly: true
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /v0/servers, port: 8080}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /v0/servers, port: 8080}
+            periodSeconds: 30
+      volumes:
+        - name: registry
+          configMap:
+            name: mcp-registry
+            items: [{key: servers, path: servers}]
+        - name: conf
+          configMap:
+            name: mcp-registry
+            items: [{key: json.conf, path: json.conf}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-registry
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: mcp-registry
+spec:
+  selector:
+    app: mcp-registry
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: mcp-registry
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: mcp-registry
+spec:
+  host: {{ include "multi-agents.mcpGateway.registryHost" . }}
+  to:
+    kind: Service
+    name: mcp-registry
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+{{- end }}

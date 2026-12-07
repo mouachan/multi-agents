@@ -691,6 +691,30 @@ mcpGateway:
   httpRouteManagement: Enabled  # Enabled | Disabled
   backendPingIntervalSeconds: 60
 
+  # The same tools from outside the cluster, for developer tools (OpenCode in Kaiden...):
+  # https://<host>/mcp. An extra listener "mcp-external", its route to the broker and an
+  # OpenShift Route (TLS edge). Same checks as in the cluster: an OpenShift user token on
+  # every request, each tools/call checked against the user's profile. Requires auth.enabled.
+  external:
+    enabled: false
+    host: ""            # default: mcp-gateway-<namespace>.<clusterDomain>
+    routeTimeout: 600s  # MCP streamable HTTP keeps its event streams open
+    # MCP registry for Kaiden (format of the official MCP Registry, GET /v0/servers): one entry,
+    # this gateway, with the "Authorization: Bearer {openshift_token}" header Kaiden asks for at
+    # install. Kaiden lists MCP servers from registries only; the OpenShift AI MCP catalog
+    # describes servers to deploy, in another format. No secret in it: public, read-only.
+    registry:
+      enabled: false
+      host: ""          # default: mcp-registry-<namespace>.<clusterDomain>
+      image:
+        registry: registry.access.redhat.com
+        repository: ubi9/nginx-124
+        tag: latest
+      serverName: multi-agents/mcp-gateway            # <namespace>/<name>, schema pattern
+      title: Multi-agents (Red Hat AI)
+      description: Claims, tenders, complaints and tracking tools, allowed per profile by the MCP Gateway  # max 100
+      publishedAt: "2026-12-07T00:00:00Z"
+
   # One HTTPRoute (internal listener "mcps", host <key>.mcp-<ns>.local) + MCPServerRegistration
   # per server; also requires mcp.<key>.enabled. prefix "" = keep original tool names.
   registrations:

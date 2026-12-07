@@ -332,7 +332,7 @@ What the chart creates for the RHOAI 3.5 features:
 | `templates/ogx/` | `OGXServer` `ogx` + run config (kv/sql on PostgreSQL, pgvector, S3 files, pypdf, MCP) |
 | `templates/agents/` | `claims-agent`, `tenders-agent`, `postal-agent` (A2A, port 8090) |
 | `templates/mcp-servers/` | 7 `MCPServer` CRs (`/mcp` Streamable HTTP; `/tmp` is an `emptyDir`, the operator mounts the root filesystem read-only), with the AI hub annotations `mcp.opendatahub.io/display-name` / `catalog-server` |
-| `templates/mcp-gateway/` | `GatewayClass` `openshift-default` (when absent), `Gateway`, `MCPGatewayExtension`, `MCPServerRegistration`s, rate limit |
+| `templates/mcp-gateway/` | `GatewayClass` `openshift-default` (when absent), `Gateway`, `MCPGatewayExtension`, `MCPServerRegistration`s, rate limit; with `mcpGateway.external` the listener `mcp-external`, its `HTTPRoute` and `Route`, and the MCP registry for Kaiden ([docs/kaiden.md](docs/kaiden.md)) |
 | `templates/guardrails/` | `NemoGuardrails` + config (Presidio PII masking incl. French recognizers, self-check input) |
 | `templates/mlflow/` | RoleBinding `mlflow-operator-mlflow-integration`, Job `prompt-sync` |
 | `templates/spiffe/` | `ClusterSPIFFEID` |

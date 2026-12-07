@@ -50,6 +50,21 @@ oc rollout restart deploy/mcp-gateway-openshift-default -n <NAMESPACE>          
 oc rollout restart deploy/maas-default-gateway-data-science-gateway-class -n openshift-ingress
 ```
 
+## The MaaS answers one time in two after a cluster restart
+
+On AWS, a node of the load balancer in front of the MaaS gateway can stop forwarding after a
+cluster restart: the calls to `maas.<apps-domain>` time out on one of its IP addresses (OGX, the
+developers' workstations). Test each address, then recreate the Service: the Gateway recreates it at
+once with a new load balancer, and its DNSRecord (owned by the Service) publishes the new one; the
+MaaS is down for a few minutes.
+
+```bash
+H=maas.<apps-domain>
+for ip in $(dig +short $H); do echo "$ip $(curl -s -m 8 -o /dev/null -w '%{http_code}' --resolve $H:443:$ip https://$H/v1/models)"; done   # 401 expected
+oc delete svc maas-default-gateway-data-science-gateway-class -n openshift-ingress
+oc get dnsrecord -n openshift-ingress     # the new target, then test each new address again
+```
+
 ## A2A Agent Calls Fail
 
 ```bash
