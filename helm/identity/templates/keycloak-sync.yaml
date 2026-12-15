@@ -1,5 +1,5 @@
 {{- /*
-Keycloak realm sync: groups, the groups mapper of the OpenShift client, users and their membership
+Keycloak realm sync: groups, the groups mapper of the OpenShift client, demo users seeded once
 (files/keycloak-sync.sh, Keycloak image with kcadm), then the passwords set in this run stored in
 the credentials Secret (files/store-passwords.sh, oc). Runs after every sync (Argo CD PostSync).
 */}}

@@ -3,12 +3,13 @@
 Keycloak (Red Hat build of Keycloak) as the single source of roles:
 
 1. **Job `<release>-keycloak-sync`** (namespace `keycloak`, Helm post-install/post-upgrade hook =
-   Argo CD PostSync, re-run at every sync). Idempotent and declarative for what it manages:
-   - the `groups` of `values.yaml`, created if missing;
+   Argo CD PostSync, re-run at every sync). Idempotent; it sets up the integration, not the people:
+   - the `groups` of `values.yaml` (the profiles the platform knows), created if missing;
    - the `groups` protocol mapper (group membership, short names) on the OpenShift client;
-   - the `users`, created or updated (enabled, verified e-mail `<username>@<emailDomain>`);
-   - their membership in the managed groups made equal to the declared one (other groups and users
-     of the realm, e.g. `admin`, `admins`, `users`, are never touched);
+   - the demo `users`, seeded once: a missing user is created (enabled, verified e-mail
+     `<username>@<emailDomain>`) with its `groups`; an existing user is never changed. Who is in
+     which group is managed in Keycloak (admin console, federation), as with any customer IdP;
+     other groups and users of the realm (e.g. `admin`, `admins`, `users`) are never touched;
    - a password for each user without a key in Secret `keycloak-demo-users`: the key of the
      optional Secret `identity-initial-passwords` (created by hand before the first sync), or a
      generated one. The passwords are stored in `keycloak-demo-users` (one key per user) and never

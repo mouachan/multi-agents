@@ -50,5 +50,7 @@ oc extract secret/keycloak-demo-users -n keycloak --to=-
 * Change a chart or a value in git: Argo CD syncs it (automated, self-heal).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
-* Add a user or change a role: `users` / `groups` of `helm/identity/values.yaml`; the user gets the
-  new groups at the next login.
+* Give someone a profile: add the user to its group in Keycloak (realm `sso`, admin console); the
+  user gets the rights (cluster-admin, agents, MaaS models and quota) at the next login.
+* A new profile: its group in `helm/identity/values.yaml` (`groups`) and its rights in the chart
+  that grants them (`helm/multi-agents` `auth.profiles`, `helm/identity` `clusterRoleBindings`).

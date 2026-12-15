@@ -1,10 +1,12 @@
 #!/bin/bash
-# Declarative realm state (Keycloak image: bash + coreutils, no awk/python/curl):
-#   groups of /config/groups.txt created if missing, the groups mapper on the OpenShift client,
-#   users of /config/users.txt ("username|group,group|firstName|lastName") created or updated,
-#   their membership in the managed groups made equal to the declared one, and a password set for
-#   each user without a key in the credentials Secret (mounted on /existing). The passwords set
-#   here are written to /work/new (in memory) for the next container, which stores them.
+# Integration of the realm with OpenShift (Keycloak image: bash + coreutils, no awk/python/curl):
+#   groups of /config/groups.txt created if missing (the profiles the platform knows), the groups
+#   mapper on the OpenShift client, and the demo users of /config/users.txt
+#   ("username|group,group|firstName|lastName") seeded once: a missing user is created with these
+#   groups, an existing one is never changed (membership is managed in Keycloak, like any IdP).
+#   A password is set for each user without a key in the credentials Secret (mounted on
+#   /existing); the passwords set here are written to /work/new (in memory) for the next
+#   container, which stores them.
 # Env: KC_URL REALM CLIENT_ID MAPPER_NAME EMAIL_DOMAIN KC_ADMIN_USER KC_ADMIN_PASSWORD
 set -euo pipefail
 
@@ -66,18 +68,23 @@ else
   echo "mapper $MAPPER_NAME on $CLIENT_ID: created"
 fi
 
-# ---------------------------------------------------------------- users
+# ---------------------------------------------------------------- demo users (seeded once)
 while IFS='|' read -r u groups first last; do
   [ -z "$u" ] && continue
-  attrs=(-s enabled=true -s emailVerified=true -s "email=$u@$EMAIL_DOMAIN" -s "firstName=${first:-$u}"
-         -s "lastName=${last:-Demo}" -s 'requiredActions=[]')
   id=$(kc get users -r "$REALM" -q username="$u" -q exact=true --fields id --format csv --noquotes)
   if [ -z "$id" ]; then
-    id=$(kc create users -r "$REALM" -s username="$u" "${attrs[@]}" -i)
-    echo "user $u: created"
+    id=$(kc create users -r "$REALM" -s username="$u" -s enabled=true -s emailVerified=true \
+      -s "email=$u@$EMAIL_DOMAIN" -s "firstName=${first:-$u}" -s "lastName=${last:-Demo}" -s 'requiredActions=[]' -i)
+    IFS=, read -ra wanted <<< "$groups"
+    for g in "${wanted[@]}"; do
+      [ -z "$g" ] && continue
+      has_line "$MANAGED_GROUPS" "$g" || { echo "user $u: group $g is not in the managed groups"; exit 1; }
+      gid=$(group_id "$g")
+      kc update "users/$id/groups/$gid" -r "$REALM" -s realm="$REALM" -s userId="$id" -s groupId="$gid" -n
+    done
+    echo "user $u: created in $groups"
   else
-    kc update "users/$id" -r "$REALM" "${attrs[@]}"
-    echo "user $u: present"
+    echo "user $u: present, managed in Keycloak"
   fi
 
   # password: only when the credentials Secret has no key for the user
@@ -92,29 +99,6 @@ while IFS='|' read -r u groups first last; do
     unset pw
     echo "user $u: password set ($src)"
   fi
-
-  # membership: the declared groups, among the managed ones
-  current=$(kc get "users/$id/groups" -r "$REALM" --fields id,name --format csv --noquotes)
-  current_names=""
-  while IFS=, read -r gid gname; do
-    [ -n "$gid" ] && current_names+="$gname"$'\n'
-  done <<< "$current"
-  IFS=, read -ra wanted <<< "$groups"
-  for g in "${wanted[@]}"; do
-    [ -z "$g" ] && continue
-    has_line "$MANAGED_GROUPS" "$g" || { echo "user $u: group $g is not in the managed groups"; exit 1; }
-    has_line "$current_names" "$g" && continue
-    gid=$(group_id "$g")
-    kc update "users/$id/groups/$gid" -r "$REALM" -s realm="$REALM" -s userId="$id" -s groupId="$gid" -n
-    echo "user $u: + $g"
-  done
-  while IFS=, read -r gid gname; do
-    [ -z "$gid" ] && continue
-    if has_line "$MANAGED_GROUPS" "$gname" && [[ ",$groups," != *",$gname,"* ]]; then
-      kc delete "users/$id/groups/$gid" -r "$REALM"
-      echo "user $u: - $gname"
-    fi
-  done <<< "$current"
 done < "$STATE/users.txt"
 
 echo "realm $REALM in sync"

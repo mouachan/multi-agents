@@ -34,8 +34,9 @@ initialPasswordsSecret: identity-initial-passwords
 
 emailDomain: demo.redhat.com
 
-# Groups managed by the chart (created if missing). Membership in these groups is declarative
-# for the users below; other groups and users of the realm are never touched.
+# Groups the platform knows (created if missing): what each one may do is defined by the platform
+# (cluster-admin below, agents and MaaS in the multi-agents chart). Who is in them is managed in
+# Keycloak.
 groups:
   - cluster-admins
   - multi-agents-admins
@@ -43,7 +44,8 @@ groups:
   - multi-agents-btp
   - multi-agents-logistics
 
-# Users (created if missing). firstName defaults to the username, lastName to "Demo".
+# Demo users, seeded once: created with these groups when missing, then left to Keycloak.
+# firstName defaults to the username, lastName to "Demo".
 users:
   - {username: mouachani, groups: [cluster-admins, multi-agents-admins]}
   - {username: hkenniche, groups: [cluster-admins, multi-agents-admins]}
