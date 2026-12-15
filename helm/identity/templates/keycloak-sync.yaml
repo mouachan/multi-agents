@@ -1,0 +1,147 @@
+{{- /*
+Keycloak realm sync: groups, the groups mapper of the OpenShift client, users and their membership
+(files/keycloak-sync.sh, Keycloak image with kcadm), then the passwords set in this run stored in
+the credentials Secret (files/store-passwords.sh, oc). Runs after every sync (Argo CD PostSync).
+*/}}
+{{- $ns := .Values.keycloak.namespace }}
+{{- $name := include "identity.syncName" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+data:
+  keycloak-sync.sh: |
+    {{- .Files.Get "files/keycloak-sync.sh" | nindent 4 }}
+  store-passwords.sh: |
+    {{- .Files.Get "files/store-passwords.sh" | nindent 4 }}
+  groups.txt: |
+    {{- range .Values.groups }}
+    {{ . }}
+    {{- end }}
+  users.txt: |
+    {{- include "identity.usersFile" . | trim | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+rules:
+# create cannot be restricted to a name
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [create]
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [{{ .Values.credentialsSecret | quote }}]
+  verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ $ns }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.job.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/component: keycloak-sync
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      initContainers:
+      - name: keycloak-sync
+        image: {{ .Values.keycloak.image | quote }}
+        command: [/bin/bash, /scripts/keycloak-sync.sh]
+        env:
+        - {name: HOME, value: /tmp}
+        - {name: KC_URL, value: {{ .Values.keycloak.url | quote }}}
+        - {name: REALM, value: {{ .Values.keycloak.realm | quote }}}
+        - {name: CLIENT_ID, value: {{ .Values.keycloak.clientId | quote }}}
+        - {name: MAPPER_NAME, value: {{ .Values.keycloak.groupsMapper | quote }}}
+        - {name: EMAIL_DOMAIN, value: {{ .Values.emailDomain | quote }}}
+        - name: KC_ADMIN_USER
+          valueFrom: {secretKeyRef: {name: {{ .Values.keycloak.adminSecret }}, key: username}}
+        - name: KC_ADMIN_PASSWORD
+          valueFrom: {secretKeyRef: {name: {{ .Values.keycloak.adminSecret }}, key: password}}
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: "1", memory: 512Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: scripts, mountPath: /scripts, readOnly: true}
+        - {name: scripts, mountPath: /config, readOnly: true}
+        - {name: existing, mountPath: /existing, readOnly: true}
+        - {name: initial, mountPath: /initial, readOnly: true}
+        - {name: work, mountPath: /work}
+        - {name: tmp, mountPath: /tmp}
+      containers:
+      - name: store-passwords
+        image: {{ .Values.cliImage | quote }}
+        command: [/bin/bash, /scripts/store-passwords.sh]
+        env:
+        - {name: NAMESPACE, value: {{ $ns | quote }}}
+        - {name: SECRET, value: {{ .Values.credentialsSecret | quote }}}
+        - {name: HOME, value: /tmp}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: scripts, mountPath: /scripts, readOnly: true}
+        - {name: work, mountPath: /work, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - name: scripts
+        configMap: {name: {{ $name }}}
+      - name: existing
+        secret: {secretName: {{ .Values.credentialsSecret }}, optional: true}
+      - name: initial
+        secret: {secretName: {{ .Values.initialPasswordsSecret }}, optional: true}
+      # passwords between the two containers: memory only
+      - name: work
+        emptyDir: {medium: Memory, sizeLimit: 1Mi}
+      - name: tmp
+        emptyDir: {}

@@ -1,0 +1,55 @@
+{{- if .Values.spire.enabled }}
+{{- $domain := include "cluster-config.domain" . }}
+{{- if hasPrefix "REPLACE" .Values.cluster.name }}{{ fail "cluster.name is a placeholder: set the infrastructure name of the cluster" }}{{ end }}
+# Zero Trust Workload Identity Manager operands (all named "cluster"): trust domain = apps domain,
+# so each pod gets spiffe://<apps-domain>/ns/<ns>/sa/<serviceaccount>
+---
+apiVersion: operator.openshift.io/v1alpha1
+kind: ZeroTrustWorkloadIdentityManager
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec:
+  trustDomain: {{ $domain }}
+  clusterName: {{ .Values.cluster.name }}
+---
+apiVersion: operator.openshift.io/v1alpha1
+kind: SpireServer
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec:
+  caSubject: {commonName: {{ $domain }}, country: {{ .Values.spire.country }}, organization: {{ .Values.spire.organization }}}
+  jwtIssuer: https://spire-oidc.{{ $domain }}
+  datastore: {databaseType: sqlite3, connectionString: /run/spire/data/datastore.sqlite3}
+  persistence: {size: {{ .Values.spire.persistenceSize }}, accessMode: ReadWriteOnce}
+---
+apiVersion: operator.openshift.io/v1alpha1
+kind: SpireAgent
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec:                                         # without attestors the agents crash
+  nodeAttestor: {k8sPSATEnabled: "true"}
+  workloadAttestors: {k8sEnabled: "true", workloadAttestorsVerification: {type: auto}}
+---
+apiVersion: operator.openshift.io/v1alpha1
+kind: SpiffeCSIDriver
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec: {}
+---
+apiVersion: operator.openshift.io/v1alpha1
+kind: SpireOIDCDiscoveryProvider
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec:
+  jwtIssuer: https://spire-oidc.{{ $domain }}
+{{- end }}

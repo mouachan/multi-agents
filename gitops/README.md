@@ -1,0 +1,54 @@
+# GitOps install (OpenShift GitOps)
+
+Everything is deployed by Argo CD from Helm charts of this repository. An app of apps
+(`gitops/apps`) creates one Application per chart, in sync waves:
+
+| Wave | Application | Chart | Content |
+|---|---|---|---|
+| 0 | `cluster-operators` | `helm/cluster-operators` | OLM Subscriptions: Connectivity Link, MCP Gateway, LWS, Kueue, JobSet, ZTWIM, OpenTelemetry, Tempo, Cluster Observability, OpenShift AI (`cluster.rhoaiChannel`) |
+| 1 | `cluster-config` | `helm/cluster-config` | Kuadrant, LWS/JobSet instances, GatewayClass `openshift-default`, user workload monitoring, SPIRE |
+| 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow and the Model Registry (TLS, generated credentials) |
+| 1 | `identity` | `helm/identity` | Keycloak groups, users and `groups` claim, OAuth `claims.groups`, cluster-admin for the group `cluster-admins` |
+| 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster, MaaS gateway, Authorino TLS, MLflow, Model Registry, dashboard |
+| 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak) |
+
+Keycloak is the only source of roles: OpenShift syncs the user's groups from the `groups` claim at
+each login; cluster-admin, the agents (RBAC per profile group) and the MaaS subscriptions refer to
+these groups. No secret, password or cluster URL is committed: passwords are generated in the
+cluster, the cluster-specific values live in the root Application.
+
+## Bootstrap (once per cluster)
+
+```bash
+# 1. OpenShift GitOps, then the rights and the Application health check of its default instance
+oc apply -f gitops/bootstrap/openshift-gitops.yaml
+oc wait argocd/openshift-gitops -n openshift-gitops --for=jsonpath='{.status.phase}'=Available --timeout=15m
+oc apply -f gitops/bootstrap/argocd.yaml
+oc patch argocd openshift-gitops -n openshift-gitops --type=merge --patch-file gitops/bootstrap/argocd-health.yaml
+
+# 2. Secrets that come from outside (never in git)
+#    - key of the external MaaS (from the git-ignored .env), for the demo
+oc create namespace multi-agents
+oc create secret generic maas-external-credentials -n multi-agents --from-literal=api-key="$MAAS_API_KEY"
+#    - optional: chosen passwords of some Keycloak users (others are generated)
+oc create secret generic identity-initial-passwords -n keycloak --from-literal=<username>='<password>'
+
+# 3. The root Application, with the cluster-specific values
+cp gitops/clusters/cluster.yaml.template gitops/clusters/<cluster>.yaml     # git-ignored; fill it
+helm template apps gitops/apps -f gitops/clusters/<cluster>.yaml --set root=true \
+  --show-only templates/root.yaml | oc apply -f -
+```
+
+Generated passwords of the Keycloak users (a cluster-admin can read them):
+
+```bash
+oc extract secret/keycloak-demo-users -n keycloak --to=-
+```
+
+## Day 2
+
+* Change a chart or a value in git: Argo CD syncs it (automated, self-heal).
+* Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
+  `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
+* Add a user or change a role: `users` / `groups` of `helm/identity/values.yaml`; the user gets the
+  new groups at the next login.

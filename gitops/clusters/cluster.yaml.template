@@ -1,0 +1,24 @@
+# Cluster-specific values of the GitOps root app. Copy to gitops/clusters/<cluster>.yaml (git-ignored)
+# and fill it; it is applied once (gitops/README.md) and then lives in the root Application.
+targetRevision: main            # the branch Argo CD follows
+
+cluster:
+  domain: apps.<cluster>.<base-domain>
+  name: <infrastructure-name>                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
+  ingressCertificateSecret: <secret-name>      # oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}'
+  rhoaiChannel: ""                             # e.g. stable-3.6; empty until OpenShift AI is wanted
+  keycloak:
+    url: https://<keycloak-route-host>
+    realm: sso
+    clientId: idp-4-ocp
+    issuer: https://<keycloak-route-host>/realms/sso
+    clientSecretName: <openid-client-secret>   # oc get oauth cluster -o jsonpath='{.spec.identityProviders[0].openID.clientSecret.name}'
+  models:
+    externalHost: <external-maas-host>
+
+# Turn on OpenShift AI and the demo once the operator channel is set
+apps:
+  rhoai:
+    enabled: false
+  multi-agents:
+    enabled: false

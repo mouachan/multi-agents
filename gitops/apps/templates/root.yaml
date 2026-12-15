@@ -1,0 +1,26 @@
+{{- /*
+Root Application, rendered at bootstrap only (--set root=true, gitops/README.md): it points Argo CD
+to this chart with the cluster-specific values, which then live in the cluster, never in git.
+*/}}
+{{- if .Values.root }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: multi-agents-platform
+  namespace: {{ .Values.argoNamespace }}
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: {{ .Values.project }}
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: gitops/apps
+    helm:
+      releaseName: apps
+      valuesObject: {{- toYaml (omit .Values "root") | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.argoNamespace }}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+{{- end }}

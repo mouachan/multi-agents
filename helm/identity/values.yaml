@@ -1,0 +1,86 @@
+# =============================================================================
+# Identity — Keycloak (Red Hat build of Keycloak) is the single source of roles
+#   realm groups + users (Job keycloak-sync) -> "groups" claim of the OpenShift client
+#   -> OpenShift OAuth syncs the groups at each login -> RBAC, MaaS subscriptions and
+#   agent profiles (helm/multi-agents) reference these groups
+# Cluster-specific values (REPLACE_*) are passed by the GitOps root application, never
+# committed: the chart fails while one is left.
+# =============================================================================
+
+keycloak:
+  namespace: keycloak
+  # Public URL of Keycloak (its Route), e.g. https://sso.<apps-domain>
+  url: REPLACE_WITH_KEYCLOAK_URL
+  realm: sso
+  # Client of the OpenShift OAuth identity provider: gets the "groups" protocol mapper
+  clientId: idp-4-ocp
+  groupsMapper: groups
+  # Secret of the Keycloak operator with the bootstrap admin (keys username, password)
+  adminSecret: keycloak-initial-admin
+  # Image with kcadm.sh: the running Keycloak's
+  # (oc get pod keycloak-0 -n keycloak -o jsonpath='{.spec.containers[0].image}')
+  image: registry.redhat.io/rhbk/keycloak-rhel9@sha256:7134edb28e27bbdaea860ea4a026e9745394ad474d1261c61ce1a85b978c02a5
+
+# Image with oc, to store the passwords set by the job (the Keycloak image has no Kubernetes client)
+cliImage: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+
+# Passwords of the users below, in the keycloak namespace:
+#   credentialsSecret       one key per user, written by the job when it sets a password; a user
+#                           with a key there is never touched again (delete the key to reset it)
+#   initialPasswordsSecret  optional, created by hand before the first sync (key = username):
+#                           the password to set instead of a generated one
+credentialsSecret: keycloak-demo-users
+initialPasswordsSecret: identity-initial-passwords
+
+emailDomain: demo.redhat.com
+
+# Groups managed by the chart (created if missing). Membership in these groups is declarative
+# for the users below; other groups and users of the realm are never touched.
+groups:
+  - cluster-admins
+  - multi-agents-admins
+  - multi-agents-finance
+  - multi-agents-btp
+  - multi-agents-logistics
+
+# Users (created if missing). firstName defaults to the username, lastName to "Demo".
+users:
+  - {username: mouachani, groups: [cluster-admins, multi-agents-admins]}
+  - {username: hkenniche, groups: [cluster-admins, multi-agents-admins]}
+  - {username: broski, groups: [cluster-admins, multi-agents-admins]}
+  - {username: ptruong, groups: [cluster-admins, multi-agents-admins]}
+  - {username: demo-admin, groups: [multi-agents-admins]}
+  - {username: demo-finance, groups: [multi-agents-finance]}
+  - {username: demo-btp, groups: [multi-agents-btp]}
+  - {username: demo-logistique, groups: [multi-agents-logistics]}
+
+job:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+
+# OpenShift OAuth (cluster singleton): the Keycloak OpenID provider, with the groups claim so
+# that OpenShift creates and updates the groups of each user at login. Applied with server-side
+# apply and never pruned. With plain Helm the existing object must be adopted first (README).
+oauth:
+  enabled: true
+  provider:
+    name: rhbk
+    mappingMethod: claim
+    issuer: REPLACE_WITH_KEYCLOAK_ISSUER        # https://sso.<apps-domain>/realms/<realm>
+    clientID: idp-4-ocp
+    clientSecretName: REPLACE_WITH_OAUTH_CLIENT_SECRET   # Secret in openshift-config
+    caConfigMap: ""                             # ConfigMap in openshift-config, when the issuer CA is private
+    extraScopes: []
+    claims:
+      preferredUsername: [preferred_username]
+      name: [name]
+      email: [email]
+      groups: [groups]
+  # Other identity providers to keep, as in OAuth spec.identityProviders
+  extraIdentityProviders: []
+
+# Cluster roles granted to Keycloak groups
+clusterRoleBindings:
+  - name: rhbk-cluster-admins
+    clusterRole: cluster-admin
+    groups: [cluster-admins]

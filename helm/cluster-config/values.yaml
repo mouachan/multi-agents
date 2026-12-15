@@ -1,0 +1,42 @@
+# =============================================================================
+# Operator instances and cluster settings (operators: chart cluster-operators)
+# Cluster-specific values are given by the GitOps root app (gitops/apps), never committed.
+# =============================================================================
+cluster:
+  domain: REPLACE_WITH_APPS_DOMAIN        # apps.<cluster>.<base-domain>
+  name: REPLACE_WITH_CLUSTER_NAME         # infrastructure name (oc get infrastructure cluster)
+
+# Image with oc, for the jobs
+cliImage: registry.redhat.io/openshift4/ose-cli:latest
+
+# Gateway API: OCP has no pre-created GatewayClass; the first one using the OpenShift controller
+# makes the Ingress operator install its Istio gateway (needed by Kuadrant and the MCP Gateway)
+gatewayClass:
+  enabled: true
+  name: openshift-default
+  controllerName: openshift.io/gateway-controller/v1
+
+# User workload monitoring (MaaS metrics). Owns the cluster-monitoring-config ConfigMap:
+# disable it on a cluster that already sets other monitoring options there.
+userWorkloadMonitoring:
+  enabled: true
+
+leaderWorkerSet:
+  enabled: true
+jobSet:
+  enabled: true
+
+# Kuadrant (Red Hat Connectivity Link): Authorino and Limitador for the MaaS and the MCP Gateway
+kuadrant:
+  enabled: true
+  namespace: kuadrant-system
+  # The Kuadrant operator checks for a Gateway API provider at startup only: when it started before
+  # the GatewayClass above, a job restarts it (Kuadrant "not installed, please restart" condition)
+  restartJob: true
+
+# SPIFFE/SPIRE (Zero Trust Workload Identity Manager): JWT-SVIDs of the backend and the A2A agents
+spire:
+  enabled: true
+  country: FR
+  organization: demo
+  persistenceSize: 1Gi

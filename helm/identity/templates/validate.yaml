@@ -1,0 +1,28 @@
+{{- /*
+Stops the render while a cluster-specific value is still a placeholder: a wrong issuer in the
+OAuth object would lock every user out of the cluster.
+*/}}
+{{- $errors := list -}}
+{{- if include "identity.isPlaceholder" .Values.keycloak.url -}}
+{{- $errors = append $errors "keycloak.url: the public URL of Keycloak (https://sso.<apps-domain>)" -}}
+{{- end -}}
+{{- if .Values.oauth.enabled -}}
+{{- if include "identity.isPlaceholder" .Values.oauth.provider.issuer -}}
+{{- $errors = append $errors "oauth.provider.issuer: https://sso.<apps-domain>/realms/<realm>" -}}
+{{- end -}}
+{{- if include "identity.isPlaceholder" .Values.oauth.provider.clientSecretName -}}
+{{- $errors = append $errors "oauth.provider.clientSecretName: the client Secret of the provider in openshift-config" -}}
+{{- end -}}
+{{- end -}}
+{{- $managed := .Values.groups | default list -}}
+{{- range .Values.users -}}
+{{- $user := .username -}}
+{{- range .groups | default list -}}
+{{- if not (has . $managed) -}}
+{{- $errors = append $errors (printf "users: %s is in group %s, which is not in groups" $user .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $errors -}}
+{{- fail (printf "\nidentity: set these values:\n  - %s" (join "\n  - " $errors)) -}}
+{{- end -}}

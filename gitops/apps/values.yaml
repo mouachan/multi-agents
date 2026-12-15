@@ -1,0 +1,101 @@
+# =============================================================================
+# App of apps. The cluster-specific part (section "cluster" and the toggles) is given when the
+# root Application is created (gitops/README.md), never committed: copy
+# gitops/clusters/cluster.yaml.template to gitops/clusters/<cluster>.yaml (git-ignored).
+# The "values" of each app are rendered with tpl: they may use {{ .Values.cluster.* }}.
+# =============================================================================
+repoURL: https://github.com/mouachan/multi-agents.git
+targetRevision: main
+argoNamespace: openshift-gitops
+project: default
+
+cluster:
+  domain: REPLACE_WITH_APPS_DOMAIN                 # apps.<cluster>.<base-domain>
+  name: REPLACE_WITH_CLUSTER_NAME                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
+  ingressCertificateSecret: REPLACE_WITH_INGRESS_CERT_SECRET
+  rhoaiChannel: ""                                 # e.g. stable-3.6; empty: OpenShift AI not installed
+  keycloak:
+    url: REPLACE_WITH_KEYCLOAK_URL                 # https://<keycloak route>
+    realm: sso
+    clientId: idp-4-ocp
+    issuer: REPLACE_WITH_OIDC_ISSUER               # <keycloak url>/realms/<realm>
+    clientSecretName: REPLACE_WITH_OIDC_CLIENT_SECRET   # Secret in openshift-config
+  models:
+    externalHost: REPLACE_WITH_EXTERNAL_MAAS_HOST  # FQDN of the external MaaS (OpenAI compatible)
+
+syncPolicy:
+  automated: {prune: true, selfHeal: true}
+  syncOptions: [RespectIgnoreDifferences=true]
+  retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+
+apps:
+  cluster-operators:
+    enabled: true
+    wave: 0
+    path: helm/cluster-operators
+    namespace: openshift-operators
+    values:
+      operators:
+        rhoai:
+          enabled: '{{ ne .Values.cluster.rhoaiChannel "" }}'
+          channel: '{{ .Values.cluster.rhoaiChannel | default "REPLACE" }}'
+
+  cluster-config:
+    enabled: true
+    wave: 1
+    path: helm/cluster-config
+    namespace: kuadrant-system
+    values:
+      cluster:
+        domain: '{{ .Values.cluster.domain }}'
+        name: '{{ .Values.cluster.name }}'
+
+  platform-db:
+    enabled: true
+    wave: 1
+    path: helm/platform-db
+    namespace: rhoai-db
+
+  identity:
+    enabled: true
+    wave: 1
+    path: helm/identity
+    namespace: keycloak
+    values:
+      keycloak:
+        url: '{{ .Values.cluster.keycloak.url }}'
+        realm: '{{ .Values.cluster.keycloak.realm }}'
+        clientId: '{{ .Values.cluster.keycloak.clientId }}'
+      oauth:
+        provider:
+          issuer: '{{ .Values.cluster.keycloak.issuer }}'
+          clientID: '{{ .Values.cluster.keycloak.clientId }}'
+          clientSecretName: '{{ .Values.cluster.keycloak.clientSecretName }}'
+
+  rhoai:
+    enabled: false           # needs the OpenShift AI operator (cluster.rhoaiChannel)
+    wave: 2
+    path: helm/rhoai
+    namespace: redhat-ods-applications
+    values:
+      cluster:
+        domain: '{{ .Values.cluster.domain }}'
+        ingressCertificateSecret: '{{ .Values.cluster.ingressCertificateSecret }}'
+
+  multi-agents:
+    enabled: false           # needs OpenShift AI configured (app rhoai)
+    wave: 3
+    path: helm/multi-agents
+    namespace: multi-agents
+    releaseName: multi-agents
+    syncOptions: [CreateNamespace=true]    # the secrets-init PreSync job runs in it
+    valueFiles: [values-rhoai36.yaml]
+    values:
+      global:
+        gitops: true
+        clusterDomain: '{{ .Values.cluster.domain }}'
+      auth:
+        groupsFromIdentityProvider: true
+      models:
+        external:
+          host: '{{ .Values.cluster.models.externalHost }}'

@@ -1,0 +1,117 @@
+{{- $ns := .Values.database.namespace }}
+{{- $app := .Values.dsci.applicationsNamespace }}
+# Jobs of the platform configuration, run in the database namespace (chart platform-db)
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rhoai-config
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rhoai-config
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+rules:
+- apiGroups: [""]
+  resources: [namespaces]
+  verbs: [get, create]
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, create, patch, update]
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get, patch]
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, patch]
+- apiGroups: [operator.authorino.kuadrant.io]
+  resources: [authorinos]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rhoai-config
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: rhoai-config}
+subjects:
+- {kind: ServiceAccount, name: rhoai-config, namespace: {{ $ns }}}
+---
+# Wave 0: connection secrets built from the platform database credentials, in the namespaces of
+# the MaaS (ai-gateway), MLflow and the Model Registry (created here when the operator has not yet)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhoai-db-connections
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      serviceAccountName: rhoai-config
+      restartPolicy: Never
+      containers:
+      - name: connections
+        image: {{ .Values.cliImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          key() { oc get secret {{ .Values.database.credentialsSecret }} -n {{ $ns }} -o jsonpath="{.data.$1}" | base64 -d; }
+          U=$(key POSTGRESQL_USER); PW=$(key POSTGRESQL_PASSWORD); H={{ .Values.database.host }}:{{ .Values.database.port }}
+          put() {  # namespace, secret, key=value: applied every sync (same value unless the password changed)
+            oc get namespace "$1" >/dev/null 2>&1 || oc create namespace "$1" >/dev/null
+            oc create secret generic "$2" -n "$1" --from-literal="$3" --dry-run=client -o yaml | oc apply -f - >/dev/null
+            echo "secret $1/$2 up to date"
+          }
+          put redhat-ai-gateway-infra maas-db-config "DB_CONNECTION_URL=postgresql://${U}:${PW}@${H}/maas_db?sslmode=require"
+          put {{ $app }} mlflow-db-credentials "BACKEND_STORE_URI=postgresql://${U}:${PW}@${H}/mlflow_db?sslmode=require"
+          put {{ .Values.modelRegistry.namespace }} model-registry-db "password=${PW}"
+{{- if .Values.authorinoTls.enabled }}
+---
+# After the sync: Authorino serves TLS with a service-CA certificate and trusts the service CA
+# (maas-api calls it over TLS); each step is idempotent
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhoai-authorino-tls
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    spec:
+      serviceAccountName: rhoai-config
+      restartPolicy: Never
+      containers:
+      - name: authorino-tls
+        image: {{ .Values.cliImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          N={{ .Values.authorinoTls.namespace }}
+          CA=/etc/ssl/certs/openshift-service-ca/service-ca-bundle.crt
+          oc annotate service authorino-authorino-authorization -n $N \
+            service.beta.openshift.io/serving-cert-secret-name=authorino-server-cert --overwrite
+          oc patch authorino authorino -n $N --type=merge \
+            -p '{"spec":{"listener":{"tls":{"enabled":true,"certSecretRef":{"name":"authorino-server-cert"}}}}}'
+          if [ "$(oc get deploy authorino -n $N -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SSL_CERT_FILE")].value}')" != "$CA" ]; then
+            oc set env deployment/authorino -n $N SSL_CERT_FILE=$CA REQUESTS_CA_BUNDLE=$CA
+          fi
+          echo "Authorino TLS configured"
+{{- end }}

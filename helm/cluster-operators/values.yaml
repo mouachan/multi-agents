@@ -1,0 +1,106 @@
+# =============================================================================
+# OLM operators of the platform. One entry = Namespace + OperatorGroup + Subscription.
+#   namespace       created unless it is openshift-operators (global OperatorGroup already there)
+#   operatorGroup   own: watches its namespace only | all: every namespace | none: keep the
+#                   namespace's existing OperatorGroup (one per namespace)
+#   subscription    the Subscription name: keep the name of an existing one so Argo CD adopts it
+#                   (a second Subscription for the same package breaks OLM resolution)
+# Red Hat Connectivity Link and its Authorino, Limitador and DNS operators come with mcp-gateway
+# (OLM dependency): their Subscriptions carry the generated names below.
+# =============================================================================
+operators:
+  # Red Hat OpenShift AI: the channel is set per cluster (stable-3.6 once 3.6 is GA)
+  rhoai:
+    enabled: false
+    package: rhods-operator
+    channel: REPLACE_WITH_RHOAI_CHANNEL
+    namespace: redhat-ods-operator
+    operatorGroup: all
+    subscription: rhods-operator
+
+  rhcl:
+    enabled: true
+    package: rhcl-operator
+    channel: stable                 # 1.4.1 or later; never 1.4.0 (MaaS authentication bypass)
+    namespace: openshift-operators
+    operatorGroup: none
+    subscription: rhcl-operator-stable-redhat-operators-openshift-marketplace
+
+  mcpGateway:
+    enabled: true
+    package: mcp-gateway
+    channel: preview                # MCPGatewayExtension, MCPServerRegistration (mcp.kuadrant.io/v1alpha1)
+    namespace: openshift-operators
+    operatorGroup: none
+    subscription: mcp-gateway
+
+  leaderWorkerSet:
+    enabled: true
+    package: leader-worker-set
+    channel: stable-v1.1
+    namespace: openshift-lws-operator
+    operatorGroup: own
+    subscription: leader-worker-set
+
+  kueue:
+    enabled: true
+    package: kueue-operator
+    channel: stable-v1.5
+    namespace: openshift-kueue-operator
+    operatorGroup: all
+    subscription: kueue-operator
+
+  jobSet:
+    enabled: true
+    package: job-set
+    channel: stable-v1.0
+    namespace: openshift-jobset-operator
+    operatorGroup: own
+    subscription: job-set
+
+  # SPIFFE/SPIRE: never in openshift-operators (the SPIRE controller ignores openshift-* namespaces)
+  zeroTrustWorkloadIdentity:
+    enabled: true
+    package: openshift-zero-trust-workload-identity-manager
+    channel: stable-v1
+    namespace: zero-trust-workload-identity-manager
+    operatorGroup: own
+    subscription: openshift-zero-trust-workload-identity-manager
+
+  openTelemetry:
+    enabled: true
+    package: opentelemetry-product
+    channel: stable
+    namespace: openshift-opentelemetry-operator
+    operatorGroup: all
+    subscription: opentelemetry-product
+
+  tempo:
+    enabled: true
+    package: tempo-product
+    channel: stable
+    namespace: openshift-tempo-operator
+    operatorGroup: all
+    subscription: tempo-product
+
+  clusterObservability:
+    enabled: true
+    package: cluster-observability-operator
+    channel: stable
+    namespace: openshift-cluster-observability-operator
+    operatorGroup: all
+    subscription: cluster-observability-operator
+
+  # Often installed with the cluster (RHDP sandboxes): enable it only where it is missing
+  certManager:
+    enabled: false
+    package: openshift-cert-manager-operator
+    channel: stable-v1
+    namespace: cert-manager-operator
+    operatorGroup: own
+    subscription: openshift-cert-manager-operator
+
+defaults:
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  installPlanApproval: Automatic

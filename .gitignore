@@ -134,3 +134,7 @@ RHOAI-3.4-SETUP.md
 
 # Blog post (local only)
 blog-post-mono-to-multi-agent.md
+
+# GitOps: cluster-specific values of the root app (domains, Keycloak, channels)
+gitops/clusters/*.yaml
+!gitops/clusters/*.yaml.template

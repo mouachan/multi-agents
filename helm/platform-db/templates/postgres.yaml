@@ -1,0 +1,79 @@
+{{- $ns := .Values.namespace }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false   # holds the data of the MaaS keys, MLflow, the registry
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rhoai-postgres-ssl
+  namespace: {{ $ns }}
+data:
+  ssl.conf: |
+    ssl = on
+    ssl_cert_file = '/etc/pgtls/tls.crt'
+    ssl_key_file = '/etc/pgtls/tls.key'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rhoai-postgres
+  namespace: {{ $ns }}
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: rhoai-postgres-tls
+spec:
+  selector: {app: rhoai-postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rhoai-postgres-data
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,ServerSideApply=true   # immutable spec: manage only its fields
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storage.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: {requests: {storage: {{ .Values.storage.size }}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rhoai-postgres
+  namespace: {{ $ns }}
+  labels: {app: rhoai-postgres}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"    # after the credentials job (wave 0)
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: rhoai-postgres}}
+  template:
+    metadata:
+      labels: {app: rhoai-postgres}
+    spec:
+      containers:
+      - name: postgres
+        image: {{ .Values.image }}
+        envFrom: [{secretRef: {name: rhoai-db-credentials}}]
+        ports: [{containerPort: 5432, protocol: TCP}]
+        resources: {{- toYaml .Values.resources | nindent 10 }}
+        readinessProbe: {exec: {command: [/usr/libexec/check-container]}, initialDelaySeconds: 5, periodSeconds: 10}
+        livenessProbe: {exec: {command: [/usr/libexec/check-container, --live]}, initialDelaySeconds: 120, periodSeconds: 10}
+        volumeMounts:
+        - {name: data, mountPath: /var/lib/pgsql/data}
+        - {name: tls, mountPath: /etc/pgtls, readOnly: true}
+        - {name: ssl-conf, mountPath: /opt/app-root/src/postgresql-cfg, readOnly: true}
+      volumes:
+      - {name: data, persistentVolumeClaim: {claimName: rhoai-postgres-data}}
+      - {name: tls, secret: {secretName: rhoai-postgres-tls, defaultMode: 0640}}
+      - {name: ssl-conf, configMap: {name: rhoai-postgres-ssl}}

@@ -1,0 +1,103 @@
+{{- $ns := .Values.namespace }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rhoai-db-init
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rhoai-db-init
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+rules:
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [get, create]
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list]
+- apiGroups: [""]
+  resources: [pods/exec]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rhoai-db-init
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rhoai-db-init}
+subjects:
+- {kind: ServiceAccount, name: rhoai-db-init, namespace: {{ $ns }}}
+---
+# Wave 0, before the database: the credentials, generated once and never changed afterwards
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhoai-db-credentials
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      serviceAccountName: rhoai-db-init
+      restartPolicy: Never
+      containers:
+      - name: credentials
+        image: {{ .Values.cliImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          if oc get secret rhoai-db-credentials -n {{ $ns }} >/dev/null 2>&1; then echo "Secret rhoai-db-credentials kept"; exit 0; fi
+          rand() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+          oc create secret generic rhoai-db-credentials -n {{ $ns }} \
+            --from-literal=POSTGRESQL_USER={{ .Values.user }} \
+            --from-literal=POSTGRESQL_DATABASE={{ .Values.database }} \
+            --from-literal=POSTGRESQL_PASSWORD="$(rand)" \
+            --from-literal=POSTGRESQL_ADMIN_PASSWORD="$(rand)" >/dev/null
+          echo "Secret rhoai-db-credentials created"
+---
+# After the sync: the other databases (owner {{ .Values.user }}), created when missing
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhoai-db-databases
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      serviceAccountName: rhoai-db-init
+      restartPolicy: Never
+      containers:
+      - name: databases
+        image: {{ .Values.cliImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          oc rollout status deploy/rhoai-postgres -n {{ $ns }} --timeout=600s
+          psql() { oc exec -n {{ $ns }} deploy/rhoai-postgres -- psql -U postgres -tAc "$1"; }
+          {{- range .Values.databases }}
+          if [ "$(psql "SELECT 1 FROM pg_database WHERE datname='{{ . }}'")" = 1 ]; then echo "database {{ . }} exists"
+          else psql 'CREATE DATABASE "{{ . }}" OWNER {{ $.Values.user }}' && echo "database {{ . }} created"; fi
+          {{- end }}

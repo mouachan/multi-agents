@@ -1,0 +1,15 @@
+# Health of argoproj.io/Application (off by default since Argo CD 1.8): without it the app of apps
+# does not wait for an Application to be healthy before the next sync wave.
+spec:
+  resourceHealthChecks:
+  - group: argoproj.io
+    kind: Application
+    check: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then hs.message = obj.status.health.message end
+      end
+      return hs

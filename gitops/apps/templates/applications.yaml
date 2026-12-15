@@ -1,0 +1,38 @@
+{{- range $name, $app := .Values.apps }}
+{{- if $app.enabled }}
+{{- $values := tpl (toYaml ($app.values | default dict)) $ | fromYaml }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Values.argoNamespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $app.wave | quote }}
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: {{ $.Values.project }}
+  source:
+    repoURL: {{ $.Values.repoURL }}
+    targetRevision: {{ $.Values.targetRevision }}
+    path: {{ $app.path }}
+    helm:
+      releaseName: {{ $app.releaseName | default $name }}
+      {{- with $app.valueFiles }}
+      valueFiles: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $values }}
+      valuesObject: {{- toYaml $values | nindent 8 }}
+      {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $app.namespace }}
+  syncPolicy:
+    {{- $policy := deepCopy $.Values.syncPolicy }}
+    {{- with $app.syncOptions }}{{ $_ := set $policy "syncOptions" (concat $policy.syncOptions .) }}{{ end }}
+    {{- toYaml $policy | nindent 4 }}
+  {{- with $app.ignoreDifferences }}
+  ignoreDifferences: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

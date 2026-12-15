@@ -1,0 +1,22 @@
+# =============================================================================
+# Platform PostgreSQL: RHOAI does not ship the database of the MaaS API keys, MLflow and the
+# Model Registry. TLS from the service CA (clients verify it with openshift-service-ca.crt).
+# The passwords are generated in the cluster once (Secret rhoai-db-credentials), never in git.
+# =============================================================================
+namespace: rhoai-db
+
+image: registry.redhat.io/rhel9/postgresql-16:latest
+cliImage: registry.redhat.io/openshift4/ose-cli:latest
+
+user: maas
+# First database (POSTGRESQL_DATABASE) and the others created after it
+database: maas_db
+databases: [mlflow_db, model-registry]
+
+storage:
+  size: 10Gi
+  storageClassName: ""      # empty: the cluster's default StorageClass
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "1", memory: 1Gi}

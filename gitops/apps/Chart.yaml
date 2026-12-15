@@ -1,0 +1,6 @@
+apiVersion: v2
+name: apps
+description: App of apps (OpenShift GitOps) of the multi-agents platform — one Argo CD Application per chart, in sync waves
+type: application
+version: 1.0.0
+appVersion: "3.6.0"

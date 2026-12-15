@@ -1,0 +1,47 @@
+{{- range $key, $op := .Values.operators }}
+{{- if eq (toString $op.enabled) "true" }}
+{{- if and (eq $key "rhoai") (hasPrefix "REPLACE" $op.channel) }}
+{{- fail "operators.rhoai.channel is a placeholder: set the Red Hat OpenShift AI channel (e.g. stable-3.6)" }}
+{{- end }}
+{{- if ne $op.namespace "openshift-operators" }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $op.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false   # never delete an operator namespace with the app
+{{- end }}
+{{- if ne $op.operatorGroup "none" }}
+---
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: {{ $op.namespace }}
+  namespace: {{ $op.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  {{- if eq $op.operatorGroup "own" }}
+  targetNamespaces: [{{ $op.namespace }}]
+  {{- else }}
+  {}
+  {{- end }}
+{{- end }}
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: {{ $op.subscription }}
+  namespace: {{ $op.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false   # removing the app must not uninstall operators
+spec:
+  name: {{ $op.package }}
+  channel: {{ $op.channel }}
+  source: {{ $op.source | default $.Values.defaults.source }}
+  sourceNamespace: {{ $op.sourceNamespace | default $.Values.defaults.sourceNamespace }}
+  installPlanApproval: {{ $op.installPlanApproval | default $.Values.defaults.installPlanApproval }}
+{{- end }}
+{{- end }}

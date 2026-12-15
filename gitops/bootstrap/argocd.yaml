@@ -1,0 +1,18 @@
+# Argo CD settings of the platform — applied once the operator has created openshift-gitops:
+#   oc apply -f gitops/bootstrap/argocd.yaml
+#   oc patch argocd openshift-gitops -n openshift-gitops --type=merge --patch-file gitops/bootstrap/argocd-health.yaml
+#
+# The platform installs operators and cluster settings (OAuth, GatewayClass, SPIRE...): the
+# application controller of the default instance needs cluster-admin.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: openshift-gitops-cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: openshift-gitops-argocd-application-controller
+  namespace: openshift-gitops

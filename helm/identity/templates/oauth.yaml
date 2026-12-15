@@ -1,0 +1,37 @@
+{{- /*
+OpenShift OAuth (cluster singleton): the Keycloak OpenID provider with the groups claim. OpenShift
+creates the groups of a user at login and keeps the membership in sync with the claim.
+Server-side apply, never pruned nor deleted (the cluster login depends on it).
+*/}}
+{{- if .Values.oauth.enabled }}
+{{- $p := .Values.oauth.provider }}
+apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata:
+  name: cluster
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: ServerSideApply=true,Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  identityProviders:
+  - name: {{ $p.name }}
+    mappingMethod: {{ $p.mappingMethod }}
+    type: OpenID
+    openID:
+      issuer: {{ $p.issuer | quote }}
+      clientID: {{ $p.clientID | quote }}
+      clientSecret:
+        name: {{ $p.clientSecretName }}
+      {{- with $p.caConfigMap }}
+      ca:
+        name: {{ . }}
+      {{- end }}
+      extraScopes: {{ $p.extraScopes | default list | toJson }}
+      claims:
+        {{- toYaml $p.claims | nindent 8 }}
+  {{- with .Values.oauth.extraIdentityProviders }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}

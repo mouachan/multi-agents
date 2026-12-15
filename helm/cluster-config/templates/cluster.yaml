@@ -1,0 +1,43 @@
+{{- if .Values.gatewayClass.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Values.gatewayClass.name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false   # gateways of other apps may use it
+spec:
+  controllerName: {{ .Values.gatewayClass.controllerName }}
+{{- end }}
+{{- if .Values.userWorkloadMonitoring.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-monitoring-config
+  namespace: openshift-monitoring
+data:
+  config.yaml: |
+    enableUserWorkload: true
+{{- end }}
+{{- if .Values.leaderWorkerSet.enabled }}
+---
+apiVersion: operator.openshift.io/v1
+kind: LeaderWorkerSetOperator
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec: {managementState: Managed, logLevel: Normal, operatorLogLevel: Normal}
+{{- end }}
+{{- if .Values.jobSet.enabled }}
+---
+apiVersion: operator.openshift.io/v1
+kind: JobSetOperator
+metadata:
+  name: cluster
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec: {managementState: Managed, logLevel: Normal, operatorLogLevel: Normal}
+{{- end }}

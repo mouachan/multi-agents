@@ -1,0 +1,83 @@
+{{- if .Values.kuadrant.enabled }}
+{{- $ns := .Values.kuadrant.namespace }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+---
+apiVersion: kuadrant.io/v1beta1
+kind: Kuadrant
+metadata:
+  name: kuadrant
+  namespace: {{ $ns }}
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec: {}
+{{- if .Values.kuadrant.restartJob }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kuadrant-restart
+  namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kuadrant-restart
+rules:
+- apiGroups: [kuadrant.io]
+  resources: [kuadrants]
+  verbs: [get, list]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kuadrant-restart
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kuadrant-restart}
+subjects:
+- {kind: ServiceAccount, name: kuadrant-restart, namespace: {{ $ns }}}
+---
+# After each sync: Kuadrant not Ready because its operator started before the Gateway API
+# provider -> restart the operator pod once, then wait for Ready
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kuadrant-restart
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      serviceAccountName: kuadrant-restart
+      restartPolicy: Never
+      containers:
+      - name: restart
+        image: {{ .Values.cliImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -u
+          ready() { oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'; }
+          for i in $(seq 1 30); do [ "$(ready)" = True ] && { echo "Kuadrant ready"; exit 0; }
+            msg=$(oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')
+            if echo "$msg" | grep -q "restart Kuadrant Operator pod"; then
+              echo "Kuadrant: $msg -> restarting its operator"
+              oc delete pod -n openshift-operators -l control-plane=controller-manager,app=kuadrant --wait=false
+              sleep 60
+            fi
+            sleep 10
+          done
+          echo "Kuadrant not ready: $(oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions}')"; exit 1
+{{- end }}
+{{- end }}

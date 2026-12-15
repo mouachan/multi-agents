@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cluster-operators
+description: Operators the multi-agents platform needs on OpenShift (OLM Subscriptions), Red Hat OpenShift AI included
+type: application
+version: 1.0.0
+appVersion: "3.6.0"
