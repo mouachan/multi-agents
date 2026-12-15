@@ -55,6 +55,9 @@ apps:
     wave: 1
     path: helm/platform-db
     namespace: rhoai-db
+    # A bound claim is immutable: never change the class or volume the cluster gave it
+    ignoreDifferences:
+    - {kind: PersistentVolumeClaim, jsonPointers: [/spec/storageClassName, /spec/volumeName, /spec/volumeMode]}
 
   identity:
     enabled: true
