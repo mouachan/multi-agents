@@ -25,6 +25,10 @@ data:
     {{- range .Values.teams }}
     {{ .name }}|{{ join "," (.roles | default list) }}
     {{- end }}
+  realm-admins.txt: |
+    {{- range .Values.realmAdminTeams }}
+    {{ . }}
+    {{- end }}
   legacy.txt: |
     {{- range .Values.legacyGroups }}
     {{ . }}

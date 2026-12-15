@@ -11,6 +11,8 @@ Keycloak (Red Hat build of Keycloak) as the single source of roles:
    - the demo `users`, seeded once in their teams (enabled, verified e-mail
      `<username>@<emailDomain>`), then managed in Keycloak; other groups and users of the realm
      (e.g. `admin`, `admins`, `users`) are never touched;
+   - the `realmAdminTeams` get the role `realm-admin` (Keycloak console of the realm,
+     `/admin/<realm>/console`), ensured at every sync;
    - the `legacyGroups` (previous model: one group = one profile), once: their declared members
      join their teams, then the groups are deleted;
    - a password for each user without a key in Secret `keycloak-demo-users`: the key of the

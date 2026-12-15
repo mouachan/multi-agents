@@ -54,6 +54,12 @@ teams:
   - {name: equipe-btp, roles: [multi-agents-btp]}
   - {name: equipe-logistique, roles: [multi-agents-logistics]}
 
+# Teams that administer the realm in the Keycloak console (https://<keycloak>/admin/<realm>/console):
+# role realm-admin of the realm-management client, ensured at every sync. It can change every role
+# and user of the realm, so it amounts to cluster-admin: give it to the platform team only.
+realmAdminTeams:
+  - equipe-ops
+
 # Demo users, seeded once: created in these teams when missing, then left to Keycloak.
 # firstName defaults to the username, lastName to "Demo".
 users:

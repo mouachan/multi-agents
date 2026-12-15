@@ -25,6 +25,11 @@ OAuth object would lock every user out of the cluster.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- range .Values.realmAdminTeams | default list -}}
+{{- if not (has . $teams) -}}
+{{- $errors = append $errors (printf "realmAdminTeams: %s is not in teams" .) -}}
+{{- end -}}
+{{- end -}}
 {{- range .Values.users -}}
 {{- $user := .username -}}
 {{- range .teams | default list -}}

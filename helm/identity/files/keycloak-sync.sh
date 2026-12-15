@@ -8,6 +8,7 @@
 #     these roles when missing, never changed afterwards);
 #   - demo users of /config/users.txt ("username|team,team|firstName|lastName"): seeded once
 #     (created in these teams when missing, never changed afterwards);
+#   - teams of /config/realm-admins.txt get realm-admin of the realm (Keycloak console);
 #   - legacy groups of /config/legacy.txt (one group = one profile, the previous model): their
 #     declared members join their teams, then the group is deleted (once);
 #   - a password for each user without a key in the credentials Secret (mounted on /existing),
@@ -97,6 +98,16 @@ while IFS='|' read -r team roles; do
   done
   echo "team $team: created with roles $roles"
 done <<< "$(lines "$STATE/teams.txt")"
+
+# ---------------------------------------------------------------- Keycloak administrators
+# Teams administering the realm in the Keycloak console (/admin/<realm>/console): role realm-admin
+# of the realm-management client, added at every sync (never removed here)
+while read -r t; do
+  [ -z "$t" ] && continue
+  [ -n "$(group_id "$t")" ] || { echo "realm admin team $t not found"; exit 1; }
+  kc add-roles -r "$REALM" --gname "$t" --cclientid realm-management --rolename realm-admin
+  echo "team $t: administers realm $REALM"
+done <<< "$(lines "$STATE/realm-admins.txt")"
 
 # ---------------------------------------------------------------- demo users (seeded once)
 declare -A USER_TEAMS
