@@ -19,7 +19,7 @@ graph LR
 
 ## Platform side
 
-Two values of the chart, off by default:
+Two values of the chart, off by default (`values-rhoai35.yaml` turns on the first):
 
 ```bash
 helm upgrade multi-agents helm/multi-agents -n multi-agents --reset-then-reuse-values \
@@ -28,10 +28,11 @@ helm upgrade multi-agents helm/multi-agents -n multi-agents --reset-then-reuse-v
 ```
 
 * `mcpGateway.external`: a listener `mcp-external` on the MCP Gateway, its route to the broker and an
-  OpenShift Route: `https://mcp-gateway-<namespace>.<apps-domain>/mcp`. The listeners of the agents
-  (`mcp`, `mcps`) do not change. AuthPolicy `mcp-gateway-users-external` requires an OpenShift user
-  token; the tools/call go through the `mcps` listener and its per-profile check like in the cluster.
-  Requires `auth.enabled`.
+  OpenShift Route: `https://mcp-gateway-<namespace>.<apps-domain>/mcp`. The A2A agents use it too:
+  OGX of RHOAI 3.5.6+ refuses an MCP `server_url` that resolves to a private address
+  (CVE-2026-85666), so the in-cluster URL of the `mcp` listener fails there. AuthPolicy
+  `mcp-gateway-users-external` requires an OpenShift user token; the tools/call go through the
+  `mcps` listener and its per-profile check like in the cluster. Requires `auth.enabled`.
 * `mcpGateway.external.registry`: `https://mcp-registry-<namespace>.<apps-domain>/v0/servers`, the
   format of the official MCP Registry (Kaiden lists MCP servers from registries only). One entry, the
   gateway, with the header `Authorization: Bearer {openshift_token}`. nginx (UBI) serving a ConfigMap;

@@ -132,8 +132,20 @@ mcp-{{ include "multi-agents.namespace" . }}.local
 
 {{/*
 In-cluster MCP endpoint of the gateway (single federated endpoint for all tools).
-Use this as server_url for OGX Responses API MCP tools.
 */}}
 {{- define "multi-agents.mcpGateway.url" -}}
 http://{{ include "multi-agents.mcpGateway.listenerHostname" . }}{{ if ne (int .Values.mcpGateway.listenerPort) 80 }}:{{ .Values.mcpGateway.listenerPort }}{{ end }}/mcp
+{{- end -}}
+
+{{/*
+MCP endpoint the A2A agents give OGX as server_url. Since RHOAI 3.5.6, OGX refuses a server_url
+that resolves to a private address (fix of CVE-2026-85666, no allowlist): the agents use the
+external route (same OpenShift token check) when it is enabled, the in-cluster endpoint otherwise.
+*/}}
+{{- define "multi-agents.mcpGateway.agentUrl" -}}
+{{- if .Values.mcpGateway.external.enabled -}}
+https://{{ include "multi-agents.mcpGateway.externalHost" . }}/mcp
+{{- else -}}
+{{- include "multi-agents.mcpGateway.url" . -}}
+{{- end -}}
 {{- end -}}

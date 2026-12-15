@@ -65,6 +65,21 @@ oc delete svc maas-default-gateway-data-science-gateway-class -n openshift-ingre
 oc get dnsrecord -n openshift-ingress     # the new target, then test each new address again
 ```
 
+## The agents call no tool (RHOAI 3.5.6 and later)
+
+Every processing ends in manual review with a confidence of 0, the chat answers are empty, the agents
+log `Guided step <tool> failed: no <tool> call in the model's answer` and OGX
+`requests to private IP addresses are not allowed (mcp-gateway-openshift-default...)`. OGX of RHOAI
+3.5.6+ refuses an MCP `server_url` that resolves to a private address (fix of CVE-2026-85666, no
+allowlist), and an automatic operator upgrade can bring it at a cluster restart. The agents must use
+the external route of the MCP Gateway (`mcpGateway.external.enabled=true`, on in
+`values-rhoai35.yaml`, requires `auth.enabled`):
+
+```bash
+oc get installplan -n redhat-ods-operator                    # the RHOAI version just installed
+oc set env deploy/claims-agent -n <NAMESPACE> --list | grep MCP_GATEWAY_URL   # https://mcp-gateway-<namespace>.<apps-domain>/mcp expected
+```
+
 ## A2A Agent Calls Fail
 
 ```bash

@@ -695,6 +695,8 @@ mcpGateway:
   # https://<host>/mcp. An extra listener "mcp-external", its route to the broker and an
   # OpenShift Route (TLS edge). Same checks as in the cluster: an OpenShift user token on
   # every request, each tools/call checked against the user's profile. Requires auth.enabled.
+  # When enabled, the A2A agents use it too: OGX of RHOAI 3.5.6+ refuses an MCP server_url that
+  # resolves to a private address (CVE-2026-85666), so their in-cluster URL fails there.
   external:
     enabled: false
     host: ""            # default: mcp-gateway-<namespace>.<clusterDomain>

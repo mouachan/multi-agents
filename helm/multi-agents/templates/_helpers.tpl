@@ -316,7 +316,7 @@ one Streamable HTTP endpoint per server
 {{- define "multi-agents.mcp.agentEnv" -}}
 {{- if .Values.mcpGateway.enabled -}}
 - name: MCP_GATEWAY_URL
-  value: {{ include "multi-agents.mcpGateway.url" . | quote }}
+  value: {{ include "multi-agents.mcpGateway.agentUrl" . | quote }}
 {{- else -}}
 {{- $servers := list }}
 {{- range $name := splitList " " (include "multi-agents.mcp.serverKeys" .) }}
