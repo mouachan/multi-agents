@@ -34,27 +34,46 @@ initialPasswordsSecret: identity-initial-passwords
 
 emailDomain: demo.redhat.com
 
-# Groups the platform knows (created if missing): what each one may do is defined by the platform
-# (cluster-admin below, agents and MaaS in the multi-agents chart). Who is in them is managed in
-# Keycloak.
-groups:
+# Roles the platform knows: client roles of the OpenShift client (keycloak.clientId), created if
+# missing. The groupsMapper sends a user's roles (direct or through a team) in the "groups" claim:
+# OpenShift syncs each role as a group at login. What a role may do is defined by the platform
+# (cluster-admin below, agents and MaaS subscriptions in the multi-agents chart).
+roles:
   - cluster-admins
   - multi-agents-admins
   - multi-agents-finance
   - multi-agents-btp
   - multi-agents-logistics
 
-# Demo users, seeded once: created with these groups when missing, then left to Keycloak.
+# Teams (Keycloak groups) seeded once with their roles; afterwards teams, their roles and their
+# members are managed in Keycloak, like with any customer IdP.
+teams:
+  - {name: equipe-ops, roles: [cluster-admins, multi-agents-admins]}
+  - {name: equipe-demo-admin, roles: [multi-agents-admins]}
+  - {name: equipe-finance, roles: [multi-agents-finance]}
+  - {name: equipe-btp, roles: [multi-agents-btp]}
+  - {name: equipe-logistique, roles: [multi-agents-logistics]}
+
+# Demo users, seeded once: created in these teams when missing, then left to Keycloak.
 # firstName defaults to the username, lastName to "Demo".
 users:
-  - {username: mouachani, groups: [cluster-admins, multi-agents-admins]}
-  - {username: hkenniche, groups: [cluster-admins, multi-agents-admins]}
-  - {username: broski, groups: [cluster-admins, multi-agents-admins]}
-  - {username: ptruong, groups: [cluster-admins, multi-agents-admins]}
-  - {username: demo-admin, groups: [multi-agents-admins]}
-  - {username: demo-finance, groups: [multi-agents-finance]}
-  - {username: demo-btp, groups: [multi-agents-btp]}
-  - {username: demo-logistique, groups: [multi-agents-logistics]}
+  - {username: mouachani, teams: [equipe-ops]}
+  - {username: hkenniche, teams: [equipe-ops]}
+  - {username: broski, teams: [equipe-ops]}
+  - {username: ptruong, teams: [equipe-ops]}
+  - {username: demo-admin, teams: [equipe-demo-admin]}
+  - {username: demo-finance, teams: [equipe-finance]}
+  - {username: demo-btp, teams: [equipe-btp]}
+  - {username: demo-logistique, teams: [equipe-logistique]}
+
+# Groups of the previous model (one Keycloak group = one profile): once, their members listed in
+# users join their teams, then the groups are deleted.
+legacyGroups:
+  - cluster-admins
+  - multi-agents-admins
+  - multi-agents-finance
+  - multi-agents-btp
+  - multi-agents-logistics
 
 job:
   backoffLimit: 2

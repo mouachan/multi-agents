@@ -14,12 +14,22 @@ OAuth object would lock every user out of the cluster.
 {{- $errors = append $errors "oauth.provider.clientSecretName: the client Secret of the provider in openshift-config" -}}
 {{- end -}}
 {{- end -}}
-{{- $managed := .Values.groups | default list -}}
+{{- $roles := .Values.roles | default list -}}
+{{- $teams := list -}}
+{{- range .Values.teams -}}
+{{- $teams = append $teams .name -}}
+{{- $team := .name -}}
+{{- range .roles | default list -}}
+{{- if not (has . $roles) -}}
+{{- $errors = append $errors (printf "teams: %s has role %s, which is not in roles" $team .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- range .Values.users -}}
 {{- $user := .username -}}
-{{- range .groups | default list -}}
-{{- if not (has . $managed) -}}
-{{- $errors = append $errors (printf "users: %s is in group %s, which is not in groups" $user .) -}}
+{{- range .teams | default list -}}
+{{- if not (has . $teams) -}}
+{{- $errors = append $errors (printf "users: %s is in team %s, which is not in teams" $user .) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

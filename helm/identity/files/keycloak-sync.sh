@@ -1,12 +1,17 @@
 #!/bin/bash
-# Integration of the realm with OpenShift (Keycloak image: bash + coreutils, no awk/python/curl):
-#   groups of /config/groups.txt created if missing (the profiles the platform knows), the groups
-#   mapper on the OpenShift client, and the demo users of /config/users.txt
-#   ("username|group,group|firstName|lastName") seeded once: a missing user is created with these
-#   groups, an existing one is never changed (membership is managed in Keycloak, like any IdP).
-#   A password is set for each user without a key in the credentials Secret (mounted on
-#   /existing); the passwords set here are written to /work/new (in memory) for the next
-#   container, which stores them.
+# Integration of the realm with OpenShift (Keycloak image: bash + coreutils, no awk/python/curl).
+# Roles are what the platform knows; teams and people are managed in Keycloak:
+#   - roles of /config/roles.txt: client roles of the OpenShift client, created if missing; the
+#     mapper "$MAPPER_NAME" sends the user's roles of this client (direct or through a group) in
+#     the "groups" claim: OpenShift syncs each one as a group at login;
+#   - teams of /config/teams.txt ("team|role,role"): Keycloak groups seeded once (created with
+#     these roles when missing, never changed afterwards);
+#   - demo users of /config/users.txt ("username|team,team|firstName|lastName"): seeded once
+#     (created in these teams when missing, never changed afterwards);
+#   - legacy groups of /config/legacy.txt (one group = one profile, the previous model): their
+#     declared members join their teams, then the group is deleted (once);
+#   - a password for each user without a key in the credentials Secret (mounted on /existing),
+#     written to /work/new (in memory) for the next container, which stores it.
 # Env: KC_URL REALM CLIENT_ID MAPPER_NAME EMAIL_DOMAIN KC_ADMIN_USER KC_ADMIN_PASSWORD
 set -euo pipefail
 
@@ -32,6 +37,14 @@ group_id() {
   return 0
 }
 
+join_team() {  # user id, username, team
+  local gid
+  gid=$(group_id "$3")
+  [ -n "$gid" ] || { echo "team $3 not found"; exit 1; }
+  kc update "users/$1/groups/$gid" -r "$REALM" -s realm="$REALM" -s userId="$1" -s groupId="$gid" -n
+  echo "user $2: + team $3"
+}
+
 gen_password() {
   local a
   a=$(head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-18)
@@ -40,49 +53,63 @@ gen_password() {
 
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
+lines() { grep -v '^[[:space:]]*$' "$1" || true; }
+
 kc config credentials --server "$KC_URL" --realm master --user "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD" >/dev/null
 echo "logged in to $KC_URL (realm $REALM)"
 
-# ---------------------------------------------------------------- groups
-MANAGED_GROUPS=$(grep -v '^[[:space:]]*$' "$STATE/groups.txt" || true)
-while read -r g; do
-  [ -z "$g" ] && continue
-  if [ -n "$(group_id "$g")" ]; then
-    echo "group $g: present"
-  else
-    kc create groups -r "$REALM" -s name="$g" >/dev/null
-    echo "group $g: created"
-  fi
-done <<< "$MANAGED_GROUPS"
-
-# ---------------------------------------------------------------- groups claim on the OpenShift client
 CID=$(kc get clients -r "$REALM" -q clientId="$CLIENT_ID" --fields id --format csv --noquotes)
 [ -n "$CID" ] || { echo "client $CLIENT_ID not found in realm $REALM"; exit 1; }
-MAPPERS=$(kc get "clients/$CID/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes)
-if has_line "$MAPPERS" "$MAPPER_NAME"; then
+
+# ---------------------------------------------------------------- roles (client roles)
+EXISTING_ROLES=$(kc get "clients/$CID/roles" -r "$REALM" --fields name --format csv --noquotes)
+while read -r r; do
+  [ -z "$r" ] && continue
+  if has_line "$EXISTING_ROLES" "$r"; then echo "role $r: present"
+  else kc create "clients/$CID/roles" -r "$REALM" -s name="$r" >/dev/null; echo "role $r: created"; fi
+done <<< "$(lines "$STATE/roles.txt")"
+
+# ---------------------------------------------------------------- the roles in the "groups" claim
+mapper=""
+while IFS=, read -r mid mname mtype; do
+  [ "$mname" = "$MAPPER_NAME" ] && mapper="$mid,$mtype"
+done < <(kc get "clients/$CID/protocol-mappers/models" -r "$REALM" --fields id,name,protocolMapper --format csv --noquotes)
+if [ "${mapper#*,}" = oidc-usermodel-client-role-mapper ]; then
   echo "mapper $MAPPER_NAME on $CLIENT_ID: present"
 else
+  # another mapper with this name (the group membership one of the previous model): replaced
+  [ -n "$mapper" ] && kc delete "clients/$CID/protocol-mappers/models/${mapper%%,*}" -r "$REALM"
   kc create "clients/$CID/protocol-mappers/models" -r "$REALM" -s name="$MAPPER_NAME" -s protocol=openid-connect \
-    -s protocolMapper=oidc-group-membership-mapper -s 'config."claim.name"=groups' -s 'config."full.path"=false' \
+    -s protocolMapper=oidc-usermodel-client-role-mapper -s "config.\"usermodel.clientRoleMapping.clientId\"=$CLIENT_ID" \
+    -s 'config."claim.name"=groups' -s 'config."multivalued"=true' -s 'config."jsonType.label"=String' \
     -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=true' -s 'config."userinfo.token.claim"=true' >/dev/null
-  echo "mapper $MAPPER_NAME on $CLIENT_ID: created"
+  echo "mapper $MAPPER_NAME on $CLIENT_ID: client roles in the groups claim"
 fi
 
+# ---------------------------------------------------------------- teams (seeded once)
+while IFS='|' read -r team roles; do
+  [ -z "$team" ] && continue
+  if [ -n "$(group_id "$team")" ]; then echo "team $team: present, managed in Keycloak"; continue; fi
+  kc create groups -r "$REALM" -s name="$team" >/dev/null
+  IFS=, read -ra wanted <<< "$roles"
+  for r in "${wanted[@]}"; do
+    [ -n "$r" ] && kc add-roles -r "$REALM" --gname "$team" --cclientid "$CLIENT_ID" --rolename "$r"
+  done
+  echo "team $team: created with roles $roles"
+done <<< "$(lines "$STATE/teams.txt")"
+
 # ---------------------------------------------------------------- demo users (seeded once)
-while IFS='|' read -r u groups first last; do
+declare -A USER_TEAMS
+while IFS='|' read -r u teams first last; do
   [ -z "$u" ] && continue
+  USER_TEAMS[$u]=$teams
   id=$(kc get users -r "$REALM" -q username="$u" -q exact=true --fields id --format csv --noquotes)
   if [ -z "$id" ]; then
     id=$(kc create users -r "$REALM" -s username="$u" -s enabled=true -s emailVerified=true \
       -s "email=$u@$EMAIL_DOMAIN" -s "firstName=${first:-$u}" -s "lastName=${last:-Demo}" -s 'requiredActions=[]' -i)
-    IFS=, read -ra wanted <<< "$groups"
-    for g in "${wanted[@]}"; do
-      [ -z "$g" ] && continue
-      has_line "$MANAGED_GROUPS" "$g" || { echo "user $u: group $g is not in the managed groups"; exit 1; }
-      gid=$(group_id "$g")
-      kc update "users/$id/groups/$gid" -r "$REALM" -s realm="$REALM" -s userId="$id" -s groupId="$gid" -n
-    done
-    echo "user $u: created in $groups"
+    IFS=, read -ra wanted <<< "$teams"
+    for t in "${wanted[@]}"; do [ -n "$t" ] && join_team "$id" "$u" "$t"; done
+    echo "user $u: created"
   else
     echo "user $u: present, managed in Keycloak"
   fi
@@ -100,5 +127,23 @@ while IFS='|' read -r u groups first last; do
     echo "user $u: password set ($src)"
   fi
 done < "$STATE/users.txt"
+
+# ---------------------------------------------------------------- legacy groups (once)
+while read -r g; do
+  [ -z "$g" ] && continue
+  gid=$(group_id "$g")
+  [ -z "$gid" ] && continue
+  while IFS=, read -r mid mname; do
+    [ -z "$mid" ] && continue
+    if [ -z "${USER_TEAMS[$mname]:-}" ]; then echo "legacy group $g: $mname has no declared team, left without it"; continue; fi
+    current=$(kc get "users/$mid/groups" -r "$REALM" --fields name --format csv --noquotes)
+    IFS=, read -ra wanted <<< "${USER_TEAMS[$mname]}"
+    for t in "${wanted[@]}"; do
+      if [ -n "$t" ] && ! has_line "$current" "$t"; then join_team "$mid" "$mname" "$t"; current+=$'\n'"$t"; fi
+    done
+  done < <(kc get "groups/$gid/members" -r "$REALM" --fields id,username --format csv --noquotes -q max=1000)
+  kc delete "groups/$gid" -r "$REALM"
+  echo "legacy group $g: members moved to their teams, group deleted"
+done <<< "$(lines "$STATE/legacy.txt")"
 
 echo "realm $REALM in sync"

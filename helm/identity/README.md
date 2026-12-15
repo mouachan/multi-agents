@@ -4,19 +4,23 @@ Keycloak (Red Hat build of Keycloak) as the single source of roles:
 
 1. **Job `<release>-keycloak-sync`** (namespace `keycloak`, Helm post-install/post-upgrade hook =
    Argo CD PostSync, re-run at every sync). Idempotent; it sets up the integration, not the people:
-   - the `groups` of `values.yaml` (the profiles the platform knows), created if missing;
-   - the `groups` protocol mapper (group membership, short names) on the OpenShift client;
-   - the demo `users`, seeded once: a missing user is created (enabled, verified e-mail
-     `<username>@<emailDomain>`) with its `groups`; an existing user is never changed. Who is in
-     which group is managed in Keycloak (admin console, federation), as with any customer IdP;
-     other groups and users of the realm (e.g. `admin`, `admins`, `users`) are never touched;
+   - the `roles` of `values.yaml`: client roles of the OpenShift client, created if missing; the
+     `groups` protocol mapper sends a user's roles of this client (direct or through a team) in the
+     `groups` claim, so OpenShift syncs each role as a group at login;
+   - the `teams` (Keycloak groups), seeded once with their roles, then managed in Keycloak;
+   - the demo `users`, seeded once in their teams (enabled, verified e-mail
+     `<username>@<emailDomain>`), then managed in Keycloak; other groups and users of the realm
+     (e.g. `admin`, `admins`, `users`) are never touched;
+   - the `legacyGroups` (previous model: one group = one profile), once: their declared members
+     join their teams, then the groups are deleted;
    - a password for each user without a key in Secret `keycloak-demo-users`: the key of the
      optional Secret `identity-initial-passwords` (created by hand before the first sync), or a
      generated one. The passwords are stored in `keycloak-demo-users` (one key per user) and never
      changed again; delete a key to reset that password at the next sync.
 2. **OAuth `cluster`**: the Keycloak OpenID provider with the `groups` claim. OpenShift creates the
-   user's groups at login and keeps the membership in sync with Keycloak, so RBAC, MaaS
-   subscriptions and agent profiles (chart `multi-agents`) follow Keycloak.
+   user's groups (= roles) at login and keeps the membership in sync with Keycloak, so RBAC, MaaS
+   subscriptions and agent profiles (chart `multi-agents`), which name these groups, follow
+   Keycloak: give a team a role, or put someone in a team, in the Keycloak admin console.
 3. **ClusterRoleBindings** to groups: `cluster-admins` → `cluster-admin`.
 
 ## Required values (cluster-specific, never committed)

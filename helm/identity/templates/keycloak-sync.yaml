@@ -1,5 +1,5 @@
 {{- /*
-Keycloak realm sync: groups, the groups mapper of the OpenShift client, demo users seeded once
+Keycloak realm sync: roles of the OpenShift client and their claim mapper, teams and demo users seeded once
 (files/keycloak-sync.sh, Keycloak image with kcadm), then the passwords set in this run stored in
 the credentials Secret (files/store-passwords.sh, oc). Runs after every sync (Argo CD PostSync).
 */}}
@@ -17,8 +17,16 @@ data:
     {{- .Files.Get "files/keycloak-sync.sh" | nindent 4 }}
   store-passwords.sh: |
     {{- .Files.Get "files/store-passwords.sh" | nindent 4 }}
-  groups.txt: |
-    {{- range .Values.groups }}
+  roles.txt: |
+    {{- range .Values.roles }}
+    {{ . }}
+    {{- end }}
+  teams.txt: |
+    {{- range .Values.teams }}
+    {{ .name }}|{{ join "," (.roles | default list) }}
+    {{- end }}
+  legacy.txt: |
+    {{- range .Values.legacyGroups }}
     {{ . }}
     {{- end }}
   users.txt: |

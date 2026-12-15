@@ -20,10 +20,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if or (not $v) (hasPrefix "REPLACE" $v) -}}true{{- end -}}
 {{- end -}}
 
-{{/* users.txt of the sync job: username|group,group|firstName|lastName */}}
+{{/* users.txt of the sync job: username|team,team|firstName|lastName */}}
 {{- define "identity.usersFile" -}}
 {{- range .Values.users }}
 {{- if or (contains "|" .username) (contains "," .username) }}{{ fail (printf "invalid username %q" .username) }}{{ end }}
-{{ .username }}|{{ join "," (.groups | default list) }}|{{ .firstName | default "" }}|{{ .lastName | default "" }}
+{{ .username }}|{{ join "," (.teams | default list) }}|{{ .firstName | default "" }}|{{ .lastName | default "" }}
 {{- end }}
 {{- end -}}

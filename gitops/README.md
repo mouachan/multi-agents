@@ -8,7 +8,7 @@ Everything is deployed by Argo CD from Helm charts of this repository. An app of
 | 0 | `cluster-operators` | `helm/cluster-operators` | OLM Subscriptions: Connectivity Link, MCP Gateway, LWS, Kueue, JobSet, ZTWIM, OpenTelemetry, Tempo, Cluster Observability, OpenShift AI (`cluster.rhoaiChannel`) |
 | 1 | `cluster-config` | `helm/cluster-config` | Kuadrant, LWS/JobSet instances, GatewayClass `openshift-default`, user workload monitoring, SPIRE |
 | 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow and the Model Registry (TLS, generated credentials) |
-| 1 | `identity` | `helm/identity` | Keycloak groups, users and `groups` claim, OAuth `claims.groups`, cluster-admin for the group `cluster-admins` |
+| 1 | `identity` | `helm/identity` | Keycloak roles of the OpenShift client in the `groups` claim, teams and demo users seeded once, OAuth `claims.groups`, cluster-admin for the role `cluster-admins` |
 | 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster, MaaS gateway, Authorino TLS, MLflow, Model Registry, dashboard |
 | 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak) |
 
@@ -50,7 +50,8 @@ oc extract secret/keycloak-demo-users -n keycloak --to=-
 * Change a chart or a value in git: Argo CD syncs it (automated, self-heal).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
-* Give someone a profile: add the user to its group in Keycloak (realm `sso`, admin console); the
-  user gets the rights (cluster-admin, agents, MaaS models and quota) at the next login.
-* A new profile: its group in `helm/identity/values.yaml` (`groups`) and its rights in the chart
-  that grants them (`helm/multi-agents` `auth.profiles`, `helm/identity` `clusterRoleBindings`).
+* Give someone a profile: in Keycloak (realm `sso`, admin console), put the user in a team that has
+  the role, or give the team the role (client roles of the OpenShift client); the user gets the
+  rights (cluster-admin, agents, MaaS models and quota) at the next login.
+* A new role: in `helm/identity/values.yaml` (`roles`) and its rights in the chart that grants
+  them (`helm/multi-agents` `auth.profiles`, `helm/identity` `clusterRoleBindings`).
