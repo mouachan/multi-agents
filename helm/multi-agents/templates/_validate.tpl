@@ -6,6 +6,8 @@ every problem listed, before anything is applied, instead of a half-deployed rel
   - the namespaces of other components the chart writes into (lookup, cluster access only).
 Offline rendering (helm template without a cluster) has no operator API: pass
 --set global.skipApiChecks=true, or render against the cluster (--validate, --api-versions).
+Argo CD (global.gitops) renders offline too: the API and cluster checks are skipped, the sync
+waves of the GitOps applications install the operators first.
 helm lint only logs these failures.
 */}}
 {{- define "multi-agents.validate" -}}
@@ -14,13 +16,17 @@ helm lint only logs these failures.
 
 {{- /* ---------------------------------------------------------------- values */}}
 {{- if not (include "multi-agents.clusterDomain" .) -}}
+{{- if $v.global.gitops -}}
+{{- $errors = append $errors "global.clusterDomain is required with global.gitops (Argo CD cannot read the cluster): set it in the values of the application" -}}
+{{- else -}}
 {{- $errors = append $errors "global.clusterDomain is empty and could not be read from the cluster (config.openshift.io Ingress \"cluster\"): --set global.clusterDomain=<apps-domain>" -}}
+{{- end -}}
 {{- end -}}
 {{- $external := or $v.ogx.enabled $v.models.maas.enabled $v.guardrails.enabled -}}
 {{- if and $external (include "multi-agents.isPlaceholder" $v.models.external.host) -}}
 {{- $errors = append $errors "models.external.host is a placeholder: --set models.external.host=<external-maas-host> (FQDN, used by OGX embeddings, the MaaS ExternalProvider and NeMo)" -}}
 {{- end -}}
-{{- if and $external $v.secrets.create -}}
+{{- if and $external $v.secrets.create (not $v.global.gitops) -}}
 {{- $key := include "multi-agents.secretValue" (dict "root" $ "name" "secrets.maasExternalApiKey" "value" $v.secrets.maasExternalApiKey "secret" "maas-external-credentials" "key" "api-key") -}}
 {{- if include "multi-agents.isPlaceholder" $key -}}
 {{- $errors = append $errors "secrets.maasExternalApiKey is a placeholder and no Secret maas-external-credentials holds a key: --set secrets.maasExternalApiKey=<key> at the first install" -}}
@@ -38,7 +44,7 @@ helm lint only logs these failures.
 {{- end -}}
 
 {{- /* ---------------------------------------------------------------- operator APIs */}}
-{{- if not $v.global.skipApiChecks -}}
+{{- if not (or $v.global.skipApiChecks $v.global.gitops) -}}
 {{- $required := list (list "route.openshift.io/v1/Route" "OpenShift routes (not an OpenShift cluster? offline render: --set global.skipApiChecks=true)") -}}
 {{- if $v.ogx.enabled -}}
 {{- $required = append $required (list "ogx.io/v1beta1/OGXServer" "OGX: DataScienceCluster component ogx Managed (ogx.enabled)") -}}

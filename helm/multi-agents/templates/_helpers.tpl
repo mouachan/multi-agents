@@ -166,6 +166,8 @@ Usage: include "multi-agents.secretValue" (dict "root" $ "name" "secrets.postgre
 
 {{/*
 Checksum of chart templates (Secrets, ConfigMaps) a workload reads: a change rolls its pods.
+With global.gitops the Secrets with generated values are not rendered (secrets-init creates them):
+the checksum only covers values from git, identical at every Argo CD sync.
 Usage: include "multi-agents.checksum" (list $ "/postgresql/secret.yaml" "/minio/secret.yaml")
 */}}
 {{- define "multi-agents.checksum" -}}

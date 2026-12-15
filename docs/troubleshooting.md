@@ -73,7 +73,7 @@ log `Guided step <tool> failed: no <tool> call in the model's answer` and OGX
 3.5.6+ refuses an MCP `server_url` that resolves to a private address (fix of CVE-2026-85666, no
 allowlist), and an automatic operator upgrade can bring it at a cluster restart. The agents must use
 the external route of the MCP Gateway (`mcpGateway.external.enabled=true`, on in
-`values-rhoai35.yaml`, requires `auth.enabled`):
+`values-rhoai36.yaml`, requires `auth.enabled`):
 
 ```bash
 oc get installplan -n redhat-ods-operator                    # the RHOAI version just installed

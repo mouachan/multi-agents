@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # ---- authentication (app/core/auth.py): OpenShift token + RBAC access profiles
     auth_enabled: bool = False
     auth_profiles: str = "{}"         # JSON {id: {group, displayName, agents, admin, tokenQuota}}
+    auth_groups_from_idp: bool = False  # profile groups synced from the identity provider: read-only here
     auth_namespace: str = "multi-agents"
     auth_agent_tools: str = "{}"      # JSON {agent: [MCP tools]}: what the RBAC grants with each agent
 

@@ -105,6 +105,7 @@ metadata:
   annotations:
     # OAuth client of the proxy: redirects back to the frontend route
     serviceaccounts.openshift.io/oauth-redirectreference.primary: '{"kind":"OAuthRedirectReference","apiVersion":"v1","reference":{"kind":"Route","name":"frontend"}}'
+{{- if not .Values.global.gitops }}{{/* GitOps: created once by the secrets-init hook Job */}}
 ---
 apiVersion: v1
 kind: Secret
@@ -121,5 +122,6 @@ data:
   {{- else }}
   session_secret: {{ randAlphaNum 32 | b64enc }}
   {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

@@ -42,6 +42,10 @@ data:
   AUTH_ENABLED: {{ .Values.auth.enabled | quote }}
   AUTH_NAMESPACE: {{ $ns | quote }}
   AUTH_PROFILES: {{ .Values.auth.profiles | toJson | quote }}
+  {{- if .Values.auth.groupsFromIdentityProvider }}
+  # profile members managed in the identity provider: read-only on the administration page
+  AUTH_GROUPS_FROM_IDP: "true"
+  {{- end }}
   AUTH_AGENT_TOOLS: {{ .Values.auth.agentTools | toJson | quote }}
   {{- if include "multi-agents.maas.asUser" . }}
   # the agents call the models with the user's MaaS key (app/services/maas_keys.py)

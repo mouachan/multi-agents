@@ -57,7 +57,8 @@ function ProfileLegend({ profile }: { profile: AccessProfile }) {
 /**
  * Users and their access profiles. A profile is an OpenShift group: a checked box makes the user
  * a member (backend/app/services/access_profiles.py) and OpenShift RBAC grants the profile's
- * agents and MCP tools, within a few seconds (OpenShift token cache).
+ * agents and MCP tools, within a few seconds (OpenShift token cache). Groups synced from the identity
+ * provider (Keycloak) are shown read-only: their members are changed there.
  */
 export function UserProfiles() {
   const { t } = useTranslation()
@@ -67,6 +68,7 @@ export function UserProfiles() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [newUser, setNewUser] = useState('')
   const profiles = data?.profiles ?? []
+  const readOnly = !!data?.groupsFromIdentityProvider
   const isAdminProfile = (id: string) => profiles.some((p) => p.id === id && p.admin)
 
   const save = async (username: string, wanted: string[]) => {
@@ -113,12 +115,14 @@ export function UserProfiles() {
           {profiles.map((p) => <ProfileLegend key={p.id} profile={p} />)}
         </div>
 
-        <form onSubmit={add} className="flex gap-2">
-          <input className="input" value={newUser} onChange={(e) => setNewUser(e.target.value)} placeholder={t('adm.accessAddPlaceholder')} />
-          <Button type="submit" variant="soft" size="md" icon={<UserPlus className="h-4 w-4" />} disabled={!newUser.trim()}>
-            {t('adm.accessAdd')}
-          </Button>
-        </form>
+        {!readOnly && (
+          <form onSubmit={add} className="flex gap-2">
+            <input className="input" value={newUser} onChange={(e) => setNewUser(e.target.value)} placeholder={t('adm.accessAddPlaceholder')} />
+            <Button type="submit" variant="soft" size="md" icon={<UserPlus className="h-4 w-4" />} disabled={!newUser.trim()}>
+              {t('adm.accessAdd')}
+            </Button>
+          </form>
+        )}
 
         <div className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full text-sm">
@@ -148,10 +152,10 @@ export function UserProfiles() {
                       <input
                         type="checkbox"
                         aria-label={`${u.username} — ${p.displayName}`}
-                        title={locked(u, p.id) ? t('adm.accessOwnAdmin') : undefined}
+                        title={readOnly ? t('adm.accessIdpNote') : locked(u, p.id) ? t('adm.accessOwnAdmin') : undefined}
                         className="h-4 w-4 cursor-pointer accent-brand-600 disabled:cursor-not-allowed"
                         checked={u.profiles.includes(p.id)}
-                        disabled={saving !== null || !p.exists || locked(u, p.id)}
+                        disabled={readOnly || saving !== null || !p.exists || locked(u, p.id)}
                         onChange={() => toggle(u, p.id)}
                       />
                     </td>
@@ -161,7 +165,7 @@ export function UserProfiles() {
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-ink-subtle">{t('adm.accessNote')}</p>
+        <p className="text-xs text-ink-subtle">{t(readOnly ? 'adm.accessIdpNote' : 'adm.accessNote')}</p>
       </div>
     </Card>
   )

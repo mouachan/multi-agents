@@ -4,9 +4,9 @@ creates it when the cluster has none, with the controller of the OpenShift Gatew
 ingress operator then installs istiod). Rendered again on upgrades only while it belongs to this
 release (Helm annotations): a class created by someone else is never taken over, and a class this
 release created is not deleted by the next upgrade (lookup finds it) nor by an uninstall (keep:
-other Gateways may use it).
+other Gateways may use it). With global.gitops the cluster configuration owns the class.
 */}}
-{{- if and .Values.mcpGateway.enabled .Values.mcpGateway.createGatewayClass }}
+{{- if and .Values.mcpGateway.enabled .Values.mcpGateway.createGatewayClass (not .Values.global.gitops) }}
 {{- $name := .Values.mcpGateway.gatewayClassName }}
 {{- $existing := dict }}
 {{- if .Capabilities.APIVersions.Has "gateway.networking.k8s.io/v1" }}

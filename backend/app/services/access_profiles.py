@@ -10,6 +10,9 @@ The backend's ServiceAccount may only read the users and update the profile grou
 (ClusterRole <namespace>-profile-manager, restricted to these groups by name). The change applies
 within seconds: the backend drops its cached rights of the user, the OpenShift token cache
 expires after a few seconds.
+
+With AUTH_GROUPS_FROM_IDP the groups come from the identity provider (e.g. Keycloak groups synced by
+OpenShift at login): the page shows the members, changes are made in the identity provider.
 """
 import logging
 import re
@@ -18,6 +21,7 @@ from typing import Dict, List, Optional, Set
 import httpx
 
 from app.core.auth import User, agent_tools, forget_user, kubernetes, load_profiles
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +32,13 @@ USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+-]{0,252}$")  # OpenShift user
 
 class ProfileError(Exception):
     """Invalid request (HTTP 400)."""
+
+
+class ProfilesReadOnly(Exception):
+    """The profile groups are managed by the identity provider (HTTP 409)."""
+
+
+READ_ONLY = "Access profiles are managed by the identity provider (Keycloak): change the user's groups there"
 
 
 async def _get(path: str) -> Optional[Dict]:
@@ -63,7 +74,8 @@ async def list_users() -> Dict:
     users = {u["metadata"]["name"]: u.get("fullName") for u in ((await _get(USERS_API)) or {}).get("items", [])}
     members = {name for g in groups.values() if g for name in (g.get("users") or [])}
     return {"profiles": await _profile_list(profiles, groups),
-            "users": [_user_row(name, users.get(name), groups) for name in sorted(set(users) | members)]}
+            "users": [_user_row(name, users.get(name), groups) for name in sorted(set(users) | members)],
+            "groupsFromIdentityProvider": settings.auth_groups_from_idp}
 
 
 async def _update_group(name: str, username: str, member: bool) -> bool:
@@ -86,6 +98,8 @@ async def _update_group(name: str, username: str, member: bool) -> bool:
 
 async def set_profiles(username: str, wanted: Set[str], actor: User) -> Dict:
     """Give the user exactly these profiles."""
+    if settings.auth_groups_from_idp:
+        raise ProfilesReadOnly(READ_ONLY)
     profiles = load_profiles()
     if not USERNAME.match(username):
         raise ProfileError(f"Invalid user name: {username}")

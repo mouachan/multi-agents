@@ -4,6 +4,7 @@
     GET  /api/v1/admin/overview                what the database holds: cases per domain and status, embeddings
     GET  /api/v1/admin/users                   users and their access profiles (app/services/access_profiles.py)
     PUT  /api/v1/admin/users/<name>/profiles   give a user exactly these profiles   {profiles}
+                                               (409 when the identity provider manages the groups)
     POST /api/v1/admin/evaluations             evaluate the agents' decisions on the precedents   {prompt_alias}
     GET  /api/v1/admin/evaluations/current     the running or last evaluation (app/services/evaluation.py)
 """
@@ -84,6 +85,8 @@ async def set_user_profiles(username: str, update: ProfilesUpdate, admin: User =
     _profiles_enabled()
     try:
         return await access_profiles.set_profiles(username, set(update.profiles), admin)
+    except access_profiles.ProfilesReadOnly as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except access_profiles.ProfileError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except httpx.HTTPStatusError as e:

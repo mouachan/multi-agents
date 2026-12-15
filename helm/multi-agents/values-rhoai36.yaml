@@ -1,12 +1,12 @@
 # =============================================================================
-# Red Hat OpenShift AI 3.5 — all features
+# Red Hat OpenShift AI 3.6 — all features
 #   OGX (Responses API, MCP, pgvector) · Models-as-a-Service (external models)
 #   decoupled A2A agents · MCP Gateway + MCPServer CRs · NeMo Guardrails (PII masking)
 #   MLflow tracing + Prompt Registry · SPIFFE/SPIRE agent identity (ZTWIM)
 # =============================================================================
 # Secrets are passed at install time — never commit real values (RHOAI-3.5-SETUP.md, section 7):
 #   helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-namespace \
-#     -f helm/multi-agents/values-rhoai35.yaml \
+#     -f helm/multi-agents/values-rhoai36.yaml \
 #     --set models.external.host=<external-maas-host> \
 #     --set secrets.maasExternalApiKey=<external-maas-key> --timeout 30m
 # The cluster domain is read from the cluster, the passwords are generated at the first install

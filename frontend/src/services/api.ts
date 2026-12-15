@@ -142,7 +142,9 @@ export const adminApi = {
   evaluation: async (): Promise<Evaluation | null> => (await http.get('/admin/evaluations/current')).data,
   evaluate: async (promptAlias: string): Promise<Evaluation> => (await http.post('/admin/evaluations', { prompt_alias: promptAlias })).data,
   reset: async () => (await http.post('/admin/reset')).data,
-  users: async (): Promise<{ profiles: AccessProfile[]; users: ManagedUser[] }> => (await http.get('/admin/users')).data,
+  /** groupsFromIdentityProvider: the members are managed in the identity provider (read-only here) */
+  users: async (): Promise<{ profiles: AccessProfile[]; users: ManagedUser[]; groupsFromIdentityProvider?: boolean }> =>
+    (await http.get('/admin/users')).data,
   setProfiles: async (username: string, profiles: string[]): Promise<ManagedUser> =>
     (await http.put(`/admin/users/${encodeURIComponent(username)}/profiles`, { profiles })).data,
 }

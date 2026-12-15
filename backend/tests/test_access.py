@@ -9,6 +9,7 @@ import pytest
 
 from app.core import auth
 from app.core.config import settings
+from app.services import access_profiles
 from conftest import API
 
 USERS = {  # token -> (user name, agents the profile gives, administrator, tools it may not call)
@@ -95,3 +96,16 @@ async def test_a_processing_needs_every_tool_of_its_workflow(client, openshift, 
     refused = await client.post(f"{API}/claims/{claim['id']}/process", headers=as_user("no-ocr-token"))
     assert refused.status_code == 403 and "ocr_document" in refused.json()["detail"]
     assert agent.requests == []                                 # the agent was not asked
+
+
+async def test_profiles_synced_from_the_identity_provider_are_read_only(client, openshift, monkeypatch):
+    async def get(path):                      # no OpenShift user, no profile group yet
+        return {"items": []} if path == access_profiles.USERS_API else None
+    monkeypatch.setattr(access_profiles, "_get", get)
+    admin = as_user("admin-token")
+
+    assert (await client.get(f"{API}/admin/users", headers=admin)).json()["groupsFromIdentityProvider"] is False
+    monkeypatch.setattr(settings, "auth_groups_from_idp", True)
+    assert (await client.get(f"{API}/admin/users", headers=admin)).json()["groupsFromIdentityProvider"] is True
+    refused = await client.put(f"{API}/admin/users/demo-finance/profiles", json={"profiles": []}, headers=admin)
+    assert refused.status_code == 409 and "identity provider" in refused.json()["detail"]

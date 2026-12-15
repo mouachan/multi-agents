@@ -5,10 +5,12 @@ Access profiles = OpenShift groups; what they may use = RBAC, one Role per agent
 The admin profile also gets verb "admin" on services/backend (administration page).
 Members: auth.profiles.<id>.users at the first install; afterwards the administration page (or
 oc adm groups add-users) manages them, and upgrades keep the current members.
+auth.groupsFromIdentityProvider: the groups come from the identity provider (OpenShift syncs them at
+login), the chart creates none and the backend may only read them.
 */}}
 {{- if .Values.auth.enabled }}
 {{- $ns := include "multi-agents.namespace" . }}
-{{- range $id, $p := .Values.auth.profiles }}
+{{- range $id, $p := (ternary dict .Values.auth.profiles .Values.auth.groupsFromIdentityProvider) }}
 ---
 apiVersion: user.openshift.io/v1
 kind: Group
@@ -125,7 +127,7 @@ rules:
 - apiGroups: [user.openshift.io]
   resources: [groups]
   resourceNames: {{ include "multi-agents.auth.groups" . }}
-  verbs: [get, update]
+  verbs: {{ ternary "[get]" "[get, update]" .Values.auth.groupsFromIdentityProvider }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

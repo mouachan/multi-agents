@@ -31,7 +31,7 @@ overrides `global.imageTag` on later upgrades (the release notes list them).
 
 ```bash
 helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-namespace \
-  -f helm/multi-agents/values-rhoai35.yaml \
+  -f helm/multi-agents/values-rhoai36.yaml \
   --set global.imageRegistry=quay.io/<your-org>/multi-agents \
   --set models.external.host=<external-maas-host> \
   --set secrets.maasExternalApiKey=<external-maas-api-key> \
@@ -43,7 +43,7 @@ helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-n
 * `--timeout 30m`: Helm waits for the hook Jobs (data-init, catalog restart). No `--wait`.
 * Profile members and catalog links: `--set-json 'auth.profiles.admin.users=["<user>"]'`,
   `--set rhoaiCatalog.repository.url=https://github.com/<org>/<repo>`.
-* Offline rendering: `helm template t helm/multi-agents -f helm/multi-agents/values-rhoai35.yaml
+* Offline rendering: `helm template t helm/multi-agents -f helm/multi-agents/values-rhoai36.yaml
   --set global.skipApiChecks=true --set global.clusterDomain=apps.example.com
   --set models.external.host=maas.example.com --set secrets.maasExternalApiKey=x`.
 
@@ -51,7 +51,7 @@ helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-n
 
 ```bash
 helm upgrade multi-agents helm/multi-agents -n multi-agents \
-  -f helm/multi-agents/values-rhoai35.yaml --reset-then-reuse-values --timeout 30m
+  -f helm/multi-agents/values-rhoai36.yaml --reset-then-reuse-values --timeout 30m
 ```
 
 A release installed before `global.imageTag` pins its image tags: clean them once as described in
@@ -73,7 +73,7 @@ RHOAI-3.5-SETUP.md, section 7 (*Upgrades*).
 | `mcpGateway.*` | enabled | MCP Gateway, its `GatewayClass` when absent |
 | `gatewayWatchdog.*` | MCP gateway on, MaaS gateway off | restarts a gateway stuck after a cluster restart |
 | `guardrails.*` | enabled | NeMo Guardrails, Presidio entities, GLiNER |
-| `auth.*` | enabled in values-rhoai35 | OpenShift login, access profiles (groups + RBAC) |
+| `auth.*` | enabled in values-rhoai36 | OpenShift login, access profiles (groups + RBAC) |
 | `mlflow.*`, `observability.*`, `rhoaiCatalog.*` | enabled | traces and prompts, Perses dashboard, AI hub catalog |
 | `dataInit.reembed` | false | recompute every embedding at the next upgrade (once) |
 | `minio.route.api.enabled` | false | public S3 API route (the buckets are private) |

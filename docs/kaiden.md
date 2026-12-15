@@ -19,7 +19,7 @@ graph LR
 
 ## Platform side
 
-Two values of the chart, off by default (`values-rhoai35.yaml` turns on the first):
+Two values of the chart, off by default (`values-rhoai36.yaml` turns on the first):
 
 ```bash
 helm upgrade multi-agents helm/multi-agents -n multi-agents --reset-then-reuse-values \

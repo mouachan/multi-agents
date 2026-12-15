@@ -103,11 +103,11 @@ Agent Sandbox `0.9.0`. The official guide
    podman build --platform linux/amd64 -t quay.io/<your-org>/multi-agents/code-sandbox:v3.5 openshell/sandbox-image
    ```
 
-5. **Enable it in the chart** (`mcp.sandbox.enabled`, off in `values-rhoai35.yaml`):
+5. **Enable it in the chart** (`mcp.sandbox.enabled`, off in `values-rhoai36.yaml`):
 
    ```bash
    helm upgrade multi-agents helm/multi-agents -n multi-agents \
-     -f helm/multi-agents/values-rhoai35.yaml --reset-then-reuse-values \
+     -f helm/multi-agents/values-rhoai36.yaml --reset-then-reuse-values \
      --set mcp.sandbox.enabled=true --timeout 30m
    ```
 

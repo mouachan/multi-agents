@@ -287,7 +287,7 @@ release values and overrides `global.imageTag` on every later upgrade (see *Upgr
 ```bash
 helm upgrade --install multi-agents helm/multi-agents \
   -n multi-agents --create-namespace \
-  -f helm/multi-agents/values-rhoai35.yaml \
+  -f helm/multi-agents/values-rhoai36.yaml \
   --set global.imageRegistry=quay.io/<your-org>/multi-agents \
   --set models.external.host=<external-maas-host> \
   --set secrets.maasExternalApiKey=<external-maas-api-key> \
@@ -313,7 +313,7 @@ helm upgrade --install multi-agents helm/multi-agents \
 * **Hook order** (post-install / post-upgrade): namespace labels, MinIO bucket, MaaS API key,
   PostgreSQL databases, prompt sync, AI hub catalog restart, data-init.
 
-`values-rhoai35.yaml` turns on the OpenShift login (`auth.enabled=true`). The first members of
+`values-rhoai36.yaml` turns on the OpenShift login (`auth.enabled=true`). The first members of
 the access profiles and the source links of the AI hub catalog entries are given at install:
 
 ```bash
@@ -360,7 +360,7 @@ annotation field): a changed key or password restarts them.
 
 ```bash
 helm upgrade multi-agents helm/multi-agents -n multi-agents \
-  -f helm/multi-agents/values-rhoai35.yaml --reset-then-reuse-values --timeout 30m
+  -f helm/multi-agents/values-rhoai36.yaml --reset-then-reuse-values --timeout 30m
 ```
 
 `--reset-then-reuse-values` takes the new chart defaults (`--reuse-values` ignores them) and keeps
@@ -381,7 +381,7 @@ helm get values multi-agents -n multi-agents -o yaml \
   | podman run --rm -i docker.io/mikefarah/yq:4 \
       'del(.. | select(tag == "!!map" and has("image")).image.tag) | del(.guardrails.gliner.image.registry, .guardrails.pii)' \
   | helm upgrade multi-agents helm/multi-agents -n multi-agents --reset-values \
-      -f helm/multi-agents/values-rhoai35.yaml -f - \
+      -f helm/multi-agents/values-rhoai36.yaml -f - \
       --set dataInit.reembed=true --timeout 30m
 ```
 

@@ -86,7 +86,7 @@ Operators, MaaS, build and Helm install: [RHOAI-3.5-SETUP.md](RHOAI-3.5-SETUP.md
 
 ```bash
 helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-namespace \
-  -f helm/multi-agents/values-rhoai35.yaml \
+  -f helm/multi-agents/values-rhoai36.yaml \
   --set global.clusterDomain=<apps.cluster-domain> \
   --set models.external.host=<external-maas-host> \
   --set secrets.maasExternalApiKey=<key> --set secrets.postgresPassword=<password> ...

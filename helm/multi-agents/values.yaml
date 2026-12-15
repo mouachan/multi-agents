@@ -29,6 +29,16 @@ global:
   # for an install: the checks stop a release whose operators are missing before anything is applied.
   skipApiChecks: false
 
+  # Deployed by Argo CD (OpenShift GitOps), which renders the chart without cluster access: lookup
+  # finds nothing, so nothing generated may be rendered (it would change at every sync). When true:
+  #   - the Secrets with generated passwords (PostgreSQL, MinIO, frontend cookie) are not rendered:
+  #     the secrets-init hook Job creates the missing ones once and never changes them;
+  #   - the MaaS key comes from the Secret maas-external-credentials (key api-key), created at the
+  #     bootstrap, never in git (secrets.maasExternalApiKey is ignored);
+  #   - global.clusterDomain is required, the operator API checks are skipped;
+  #   - the GatewayClass of the MCP Gateway belongs to the cluster configuration (not rendered).
+  gitops: false
+
   proxies:
     HTTP_PROXY: ""
     NO_PROXY: .svc,.local,127.0.0.1
@@ -433,13 +443,14 @@ frontend:
 secrets:
   # PostgreSQL passwords. Left as placeholders: generated at the first install, then the values
   # of the existing Secret are kept on every upgrade (the database keeps its first password).
-  # A value passed with --set replaces them.
+  # A value passed with --set replaces them. With global.gitops they are always generated (secrets-init).
   postgresPassword: "REPLACE_WITH_PASSWORD"
   postgresAdminPassword: "REPLACE_WITH_ADMIN_PASSWORD"
   ogxDbPassword: "REPLACE_WITH_OGX_DB_PASSWORD"
 
   # External MaaS API key (ExternalProvider credential + embeddings): required at the first
   # install (--set secrets.maasExternalApiKey=...), then the existing Secret's key is kept.
+  # With global.gitops: ignored, the Secret maas-external-credentials is created at the bootstrap.
   maasExternalApiKey: "REPLACE_WITH_KEY"
   # Cluster MaaS API key (sk-oai-...). Empty = minted by the maas-api-key Job.
   maasApiKey: ""
@@ -518,6 +529,11 @@ minio:
 # =============================================================================
 auth:
   enabled: false
+  # true: the profile groups come from the identity provider, e.g. Keycloak groups that the OpenShift
+  # OAuth server syncs at each login (OpenID claims.groups). The chart creates no Group (the RBAC and
+  # the MaaS subscriptions keep naming them), auth.profiles.<id>.users is ignored and the
+  # administration page shows the members read-only: they are managed in the identity provider.
+  groupsFromIdentityProvider: false
   profiles:
     admin:
       group: multi-agents-admins
@@ -680,6 +696,7 @@ mcpGateway:
   gatewayClassName: openshift-default   # OCP Gateway API controller (Istio-based)
   # OCP 4.20 has no pre-created openshift-default GatewayClass: the chart creates it when the
   # cluster has none (an existing one is never taken over), and keeps it on uninstall.
+  # Ignored with global.gitops: the cluster configuration owns the class.
   createGatewayClass: true
   gatewayClassController: openshift.io/gateway-controller/v1
   listenerHostname: ""  # default: in-cluster Service FQDN <gatewayName>-<gatewayClassName>.<ns>.svc.cluster.local
