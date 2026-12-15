@@ -65,7 +65,7 @@ function Logo({ collapsed }: { collapsed: boolean }) {
       {!collapsed && (
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold tracking-tight text-ink">{t('nav.title')}</p>
-          <p className="truncate text-[10px] text-ink-subtle">Red Hat OpenShift AI 3.5</p>
+          <p className="truncate text-[10px] text-ink-subtle">Multi-agent orchestrator</p>
         </div>
       )}
     </div>

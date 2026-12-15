@@ -83,7 +83,7 @@ export default function HomePage() {
         <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-redhat/20 blur-3xl" />
         <p className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium ring-1 ring-white/20">
-          <Sparkles className="h-3.5 w-3.5" /> Red Hat OpenShift AI 3.5
+          <Sparkles className="h-3.5 w-3.5" /> Multi-agent orchestrator
         </p>
         <h1 className="max-w-2xl text-3xl font-semibold tracking-tight">{t('home.title')}</h1>
         <p className="mt-2 max-w-2xl text-sm text-white/75">{t('home.subtitle')}</p>
