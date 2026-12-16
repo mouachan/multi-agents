@@ -67,6 +67,9 @@ users:
   - {username: hkenniche, teams: [equipe-ops]}
   - {username: broski, teams: [equipe-ops]}
   - {username: ptruong, teams: [equipe-ops]}
+  - {username: slemeur, teams: [equipe-ops]}
+  - {username: fbenoit, teams: [equipe-ops]}
+  - {username: jmaury, teams: [equipe-ops]}
   - {username: demo-admin, teams: [equipe-demo-admin]}
   - {username: demo-finance, teams: [equipe-finance]}
   - {username: demo-btp, teams: [equipe-btp]}
