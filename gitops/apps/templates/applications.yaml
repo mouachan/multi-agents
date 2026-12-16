@@ -28,7 +28,10 @@ spec:
       valueFiles: {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- if $values }}
-      valuesObject: {{- toYaml $values | nindent 8 }}
+      # YAML text, not valuesObject: Argo CD drops the null values of valuesObject, and a null is
+      # how a chart default is removed (e.g. the fsGroup of the OpenShell chart)
+      values: |
+        {{- toYaml $values | nindent 8 }}
       {{- end }}
   destination:
     server: https://kubernetes.default.svc
