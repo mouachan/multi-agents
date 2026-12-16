@@ -26,6 +26,12 @@ dsci:
     traces: {sampleRatio: "0.1", storage: {backend: pv, retention: 2160h}}
   trustedCABundle: {managementState: Managed, customCABundle: ""}
 
+# Who administers / uses the OpenShift AI dashboard: OpenShift groups, synced from the Keycloak roles
+# (chart identity) at login
+auth:
+  adminGroups: [rhods-admins, cluster-admins]
+  allowedGroups: [system:authenticated]
+
 # DataScienceCluster: the API version and the components follow the installed release
 # (3.5: v2; 3.6 GA: check `oc explain datasciencecluster --api-version=...` before switching)
 dsc:

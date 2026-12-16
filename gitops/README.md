@@ -9,8 +9,12 @@ Everything is deployed by Argo CD from Helm charts of this repository. An app of
 | 1 | `cluster-config` | `helm/cluster-config` | Kuadrant, LWS/JobSet instances, GatewayClass `openshift-default`, user workload monitoring, SPIRE |
 | 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow and the Model Registry (TLS, generated credentials) |
 | 1 | `identity` | `helm/identity` | Keycloak roles of the OpenShift client in the `groups` claim, teams and demo users seeded once, OAuth `claims.groups`, cluster-admin for the role `cluster-admins` |
-| 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster, MaaS gateway, Authorino TLS, MLflow, Model Registry, dashboard |
-| 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak) |
+| 2 | `openshell` | NVIDIA OpenShell chart (OCI, `ghcr.io/nvidia/openshell`) | OpenShell gateway, Red Hat images (`cluster.sandbox`; Agent Sandbox operator in wave 0) |
+| 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster, `Auth` (dashboard admins = role `cluster-admins`), MaaS gateway, Authorino TLS, MLflow, Model Registry, dashboard |
+| 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak, MaaS subscriptions, OpenShell client bundle copied when `cluster.sandbox`) |
+
+The root Application also manages Argo CD's own settings (cluster-admin of its controller, health of
+Applications) and the OCI Helm repositories of chart sources (`gitops/apps/templates`).
 
 Keycloak is the only source of roles: OpenShift syncs the user's groups from the `groups` claim at
 each login; cluster-admin, the agents (RBAC per profile group) and the MaaS subscriptions refer to
@@ -24,7 +28,7 @@ cluster, the cluster-specific values live in the root Application.
 oc apply -f gitops/bootstrap/openshift-gitops.yaml
 oc wait argocd/openshift-gitops -n openshift-gitops --for=jsonpath='{.status.phase}'=Available --timeout=15m
 oc apply -f gitops/bootstrap/argocd.yaml
-oc patch argocd openshift-gitops -n openshift-gitops --type=merge --patch-file gitops/bootstrap/argocd-health.yaml
+oc patch argocd openshift-gitops -n openshift-gitops --type=merge --patch-file gitops/apps/files/argocd-health.yaml
 
 # 2. Secrets that come from outside (never in git)
 #    - key of the external MaaS (from the git-ignored .env), for the demo
@@ -48,6 +52,7 @@ oc extract secret/keycloak-demo-users -n keycloak --to=-
 ## Day 2
 
 * Change a chart or a value in git: Argo CD syncs it (automated, self-heal).
+* Turn on the OpenShell sandbox: `cluster.sandbox: true` (its images are public on quay.io).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
 * Give someone a profile: in Keycloak (realm `sso`, admin console), put the user in a team that has

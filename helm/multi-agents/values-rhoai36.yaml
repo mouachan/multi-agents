@@ -28,6 +28,13 @@ models:
   maas:
     enabled: true
     tlsVerify: false
+    # MaaS subscription of the dashboard demo (created from the UI on the 3.5 cluster)
+    extraSubscriptions:
+      - name: souscription-btp
+        priority: 0
+        groups: [multi-agents-admins, multi-agents-btp]
+        policyGroups: [multi-agents-btp]
+        models: [{name: gpt-oss-120b, limit: 1000, window: 1h}]
 
 ogx:
   enabled: true

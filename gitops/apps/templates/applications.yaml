@@ -1,6 +1,6 @@
 {{- range $name, $app := .Values.apps }}
-{{- if $app.enabled }}
-{{- $values := tpl (toYaml ($app.values | default dict)) $ | fromYaml }}
+{{- if eq (tpl (toString $app.enabled) $) "true" }}
+{{- $values := regexReplaceAll "(?m):(\\s+)'(true|false)'$" (tpl (toYaml ($app.values | default dict)) $) ":${1}${2}" | fromYaml }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -13,9 +13,15 @@ metadata:
 spec:
   project: {{ $.Values.project }}
   source:
+    {{- if $app.chart }}
+    repoURL: {{ $app.repoURL }}
+    chart: {{ $app.chart }}
+    targetRevision: {{ $app.version }}
+    {{- else }}
     repoURL: {{ $.Values.repoURL }}
     targetRevision: {{ $.Values.targetRevision }}
     path: {{ $app.path }}
+    {{- end }}
     helm:
       releaseName: {{ $app.releaseName | default $name }}
       {{- with $app.valueFiles }}

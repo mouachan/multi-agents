@@ -1,6 +1,6 @@
 # Argo CD settings of the platform — applied once the operator has created openshift-gitops:
 #   oc apply -f gitops/bootstrap/argocd.yaml
-#   oc patch argocd openshift-gitops -n openshift-gitops --type=merge --patch-file gitops/bootstrap/argocd-health.yaml
+#   oc patch argocd openshift-gitops -n openshift-gitops --type=merge --patch-file gitops/apps/files/argocd-health.yaml
 #
 # The platform installs operators and cluster settings (OAuth, GatewayClass, SPIRE...): the
 # application controller of the default instance needs cluster-admin.

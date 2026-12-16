@@ -91,6 +91,16 @@ operators:
     operatorGroup: all
     subscription: cluster-observability-operator
 
+  # Agent Sandbox (Sandbox, SandboxTemplate... CRDs) for the OpenShell gateway: preview-0.9 is the
+  # version validated with OpenShell 0.1.2 (openshell/README.md)
+  agentSandbox:
+    enabled: false
+    package: agent-sandbox-operator
+    channel: preview-0.9
+    namespace: agent-sandbox-system
+    operatorGroup: all
+    subscription: agent-sandbox-operator
+
   # Often installed with the cluster (RHDP sandboxes): enable it only where it is missing
   certManager:
     enabled: false

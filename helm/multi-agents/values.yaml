@@ -124,6 +124,11 @@ models:
       tokenRateLimit:
         limit: 200000
         window: 1h
+    # Other subscriptions of the MaaS (name, priority, owner groups, policy groups, models with
+    # their token limit): a MaaSSubscription <name> and a MaaSAuthPolicy <name>-policy each.
+    # e.g. {name: souscription-btp, priority: 0, groups: [multi-agents-btp], policyGroups:
+    #       [multi-agents-btp], models: [{name: gpt-oss-120b, limit: 1000, window: 1h}]}
+    extraSubscriptions: []
     # With authentication, the agents call the chat models as the end user: the backend mints the
     # user's MaaS API key on the subscription of their access profile, OGX calls the MaaS with it
     # instead of the platform key. The MaaS applies the token quota of the profile
@@ -327,6 +332,9 @@ mcp:
   # and the gateway mTLS client bundle copied as Secret <openshell.clientTlsSecret> here.
   sandbox:
     enabled: false
+    # Namespace of the OpenShell gateway: with global.gitops a hook copies its mTLS client bundle
+    # (Secret openshell-client-tls) here at each sync
+    openshellNamespace: openshell
     replicas: 1
     image:
       repository: sandbox-exec-server

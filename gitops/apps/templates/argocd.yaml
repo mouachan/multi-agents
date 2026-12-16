@@ -1,0 +1,33 @@
+{{- /*
+Argo CD manages its own settings after the bootstrap (gitops/bootstrap/argocd*.yaml, applied once):
+cluster-admin for the application controller and the health of Applications (sync waves of the
+app of apps).
+*/}}
+{{- if not .Values.root }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: openshift-gitops-cluster-admin
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never remove Argo CD's own rights
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: openshift-gitops-argocd-application-controller
+  namespace: {{ .Values.argoNamespace }}
+---
+apiVersion: argoproj.io/v1beta1
+kind: ArgoCD
+metadata:
+  name: openshift-gitops
+  namespace: {{ .Values.argoNamespace }}
+  annotations:
+    # the operator owns the rest of the instance: manage this field only
+    argocd.argoproj.io/sync-options: ServerSideApply=true,Prune=false,Delete=false
+spec:
+  {{- get (.Files.Get "files/argocd-health.yaml" | fromYaml) "spec" | toYaml | nindent 2 }}
+{{- end }}

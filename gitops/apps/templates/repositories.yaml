@@ -1,0 +1,25 @@
+{{- /*
+Helm repositories in OCI registries used by chart sources (apps.<name>.chart): Argo CD needs them
+declared with enableOCI. Public registries: no credentials.
+*/}}
+{{- if not .Values.root }}
+{{- $repos := dict }}
+{{- range $name, $app := .Values.apps }}
+{{- if and $app.chart (eq (tpl (toString $app.enabled) $) "true") }}{{ $_ := set $repos $app.repoURL $name }}{{ end }}
+{{- end }}
+{{- range $url, $name := $repos }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-{{ $name }}
+  namespace: {{ $.Values.argoNamespace }}
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: {{ $name }}
+  url: {{ $url }}
+  type: helm
+  enableOCI: "true"
+{{- end }}
+{{- end }}

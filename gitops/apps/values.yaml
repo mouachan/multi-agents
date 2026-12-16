@@ -2,7 +2,8 @@
 # App of apps. The cluster-specific part (section "cluster" and the toggles) is given when the
 # root Application is created (gitops/README.md), never committed: copy
 # gitops/clusters/cluster.yaml.template to gitops/clusters/<cluster>.yaml (git-ignored).
-# The "values" of each app are rendered with tpl: they may use {{ .Values.cluster.* }}.
+# The "values" (and "enabled") of each app are rendered with tpl: they may use {{ .Values.cluster.* }};
+# a rendered 'true' / 'false' becomes a boolean.
 # =============================================================================
 repoURL: https://github.com/mouachan/multi-agents.git
 targetRevision: main
@@ -14,6 +15,7 @@ cluster:
   name: REPLACE_WITH_CLUSTER_NAME                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
   ingressCertificateSecret: REPLACE_WITH_INGRESS_CERT_SECRET
   rhoaiChannel: ""                                 # e.g. stable-3.6; empty: OpenShift AI not installed
+  sandbox: false                                   # OpenShell sandbox (run_python of the claims agent)
   keycloak:
     url: REPLACE_WITH_KEYCLOAK_URL                 # https://<keycloak route>
     realm: sso
@@ -39,6 +41,8 @@ apps:
         rhoai:
           enabled: '{{ ne .Values.cluster.rhoaiChannel "" }}'
           channel: '{{ .Values.cluster.rhoaiChannel | default "REPLACE" }}'
+        agentSandbox:
+          enabled: '{{ .Values.cluster.sandbox }}'
 
   cluster-config:
     enabled: true
@@ -75,6 +79,29 @@ apps:
           clientID: '{{ .Values.cluster.keycloak.clientId }}'
           clientSecretName: '{{ .Values.cluster.keycloak.clientSecretName }}'
 
+  # OpenShell gateway (NVIDIA chart, Red Hat images), in-cluster only; settings of openshell/README.md
+  openshell:
+    enabled: '{{ .Values.cluster.sandbox }}'
+    wave: 2
+    repoURL: ghcr.io/nvidia/openshell            # OCI Helm repository (templates/repositories.yaml)
+    chart: helm-chart
+    version: 0.0.0-dev.e7fdd6beef98f7f92d86271a169fdd4d3be44cf3
+    namespace: openshell
+    syncOptions: [CreateNamespace=true]
+    values:
+      global:
+        image: {registry: quay.io/opendatahub, tag: v0.1.2-rhaiv.5}
+      gateway: {image: {repository: odh-openshell-gateway}}
+      supervisor: {image: {repository: odh-openshell-supervisor}}
+      sandboxRuntime: {image: {repository: odh-openshell-sandbox}}
+      podSecurityContext: {fsGroup: null}
+      securityContext: {runAsUser: null}
+      server:
+        auth: {allowUnauthenticatedUsers: true}   # callers identified by the gateway's mTLS client cert
+        telemetryEnabled: false
+      pkiInitJob:
+        serverDnsNames: [openshell.openshell.svc, openshell.openshell.svc.cluster.local]
+
   rhoai:
     enabled: false           # needs the OpenShift AI operator (cluster.rhoaiChannel)
     wave: 2
@@ -99,6 +126,9 @@ apps:
         clusterDomain: '{{ .Values.cluster.domain }}'
       auth:
         groupsFromIdentityProvider: true
+      mcp:
+        sandbox:
+          enabled: '{{ .Values.cluster.sandbox }}'
       models:
         external:
           host: '{{ .Values.cluster.models.externalHost }}'

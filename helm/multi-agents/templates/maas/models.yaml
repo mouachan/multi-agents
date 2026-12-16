@@ -184,3 +184,48 @@ spec:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- range .Values.models.maas.extraSubscriptions }}
+---
+# Subscription {{ .name }} (models.maas.extraSubscriptions)
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSSubscription
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Values.models.maas.namespace }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+spec:
+  priority: {{ .priority | default 0 }}
+  owner:
+    groups:
+    {{- range .groups }}
+    - name: {{ . }}
+    {{- end }}
+  modelRefs:
+  {{- range .models }}
+  - name: {{ .name }}
+    namespace: {{ include "multi-agents.namespace" $ }}
+    tokenRateLimits:
+    - limit: {{ .limit | int64 }}
+      window: {{ .window }}
+  {{- end }}
+---
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSAuthPolicy
+metadata:
+  name: {{ .name }}-policy
+  namespace: {{ $.Values.models.maas.namespace }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+spec:
+  modelRefs:
+  {{- range .models }}
+  - name: {{ .name }}
+    namespace: {{ include "multi-agents.namespace" $ }}
+  {{- end }}
+  subjects:
+    groups:
+    {{- range (.policyGroups | default .groups) }}
+    - name: {{ . }}
+    {{- end }}
+{{- end }}

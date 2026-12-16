@@ -9,6 +9,18 @@ metadata:
 spec:
   {{- toYaml .Values.dsci | nindent 2 }}
 ---
+# Dashboard access (created by the operator with rhods-admins only)
+apiVersion: services.platform.opendatahub.io/v1alpha1
+kind: Auth
+metadata:
+  name: auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    {{- include "rhoai.crAnnotations" . | nindent 4 }}
+spec:
+  adminGroups: {{- toYaml .Values.auth.adminGroups | nindent 4 }}
+  allowedGroups: {{- toYaml .Values.auth.allowedGroups | nindent 4 }}
+---
 apiVersion: {{ .Values.dsc.apiVersion }}
 kind: DataScienceCluster
 metadata:
