@@ -1,0 +1,37 @@
+# =============================================================================
+# What the OpenShell installer of the OpenShift AI 3.6 docs creates before its two Helm releases,
+# for the gateway (oci://ghcr.io/nvidia/openshell/helm-chart 0.1.3) and the dashboard
+# (oci://quay.io/ai-openshell/charts/console 0.1.5) deployed as separate Argo CD applications.
+# Everything secret is generated or copied in the cluster, never in git:
+#   kekSecret        key-encryption key of the provider credentials stored in the database,
+#                    generated once. The gateway chart's own Secret uses lookup + randBytes: Argo CD
+#                    renders without lookup, so it would get a new key at every sync. Back it up
+#                    with the database (a restored database needs the same key).
+#   dbSecret         key uri: the PostgreSQL URI of helm/platform-db (its openshell.secret)
+#   dashboardSecret  keys client-secret (the dashboard client of helm/identity) and cookie-secret
+#                    (oauth2-proxy session cookies, generated once)
+# The copies are refreshed at every sync. A changed database URI or client secret is read by the
+# gateway / dashboard pods at their next start.
+# =============================================================================
+namespace: openshell
+
+# Image with oc for the job
+cliImage: registry.redhat.io/openshift4/ose-cli:latest
+
+# Not the chart's default name (openshell-credential-storage-key-encryption-key): that Secret was
+# rendered by the former release of the application "openshell", which prunes it
+kekSecret: openshell-gateway-kek
+dbSecret: openshell-gateway-db
+dashboardSecret: openshell-dashboard-oidc
+
+# Sources of the copies, read with Roles limited to these Secrets
+database:
+  namespace: rhoai-db
+  secret: rhoai-db-openshell           # helm/platform-db openshell.secret (key uri)
+dashboardClient:
+  namespace: keycloak
+  secret: openshell-dashboard-client   # helm/identity openshell.dashboardClient.secret (key client-secret)
+
+job:
+  # the sources are written by PostSync jobs of applications of the previous wave: wait for them
+  waitSeconds: 600

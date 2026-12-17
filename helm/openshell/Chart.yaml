@@ -1,0 +1,6 @@
+apiVersion: v2
+name: openshell
+description: Prerequisites of the OpenShell gateway and dashboard of Red Hat OpenShift AI 3.6 (Technology Preview) under Argo CD — namespace, credential key-encryption key, database URI and dashboard OIDC Secrets
+type: application
+version: 1.0.0
+appVersion: "0.1.3"

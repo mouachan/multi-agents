@@ -1,0 +1,12 @@
+{{- /*
+Namespace of the gateway, its dashboard and the sandboxes (workspaceMode shared). Never pruned:
+it holds the key-encryption key and the gateway PKI (certgen hook) that the database depends on.
+*/}}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
