@@ -2,6 +2,7 @@
 # does not wait for an Application to be healthy before the next sync wave.
 # Health of MCPServer (no built-in check: Healthy as soon as created): the MCP Gateway HTTPRoutes of
 # the next wave need the Service that the MCP lifecycle operator creates for it.
+# Health of Sandbox (agents run as Agent Sandboxes): Ready condition of its backing pod.
 spec:
   resourceHealthChecks:
   - group: argoproj.io
@@ -26,6 +27,19 @@ spec:
           end
           if c.type == "Available" then
             hs.message = c.message or ""
+            if c.status == "True" then hs.status = "Healthy" end
+          end
+        end
+      end
+      return hs
+  - group: agents.x-k8s.io
+    kind: Sandbox
+    check: |
+      hs = {status = "Progressing", message = "Waiting for the sandbox"}
+      if obj.status ~= nil and obj.status.conditions ~= nil then
+        for _, c in ipairs(obj.status.conditions) do
+          if c.type == "Ready" then
+            hs.message = c.message or c.reason or ""
             if c.status == "True" then hs.status = "Healthy" end
           end
         end

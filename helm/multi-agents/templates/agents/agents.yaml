@@ -1,15 +1,22 @@
 {{- /*
-Decoupled A2A domain agents (a2a-sdk, JSON-RPC binding on :8090).
-One Deployment + Service + ServiceAccount per agent. Prompts are loaded from the
-MLflow Prompt Registry (alias .Values.mlflow.prompts.alias), with the agent-prompts
-ConfigMap mounted as fallback.
+Decoupled A2A domain agents (a2a-sdk, JSON-RPC binding on :8090), one ServiceAccount each.
+Prompts are loaded from the MLflow Prompt Registry (alias .Values.mlflow.prompts.alias), with the
+agent-prompts ConfigMap mounted as fallback. agents.runtime:
+  deployment  a Deployment + Service per agent
+  sandbox     an Agent Sandbox (agents.x-k8s.io Sandbox), the OpenShift AI 3.6 agent deployment:
+              listed in AI hub > Agents > Deployments (the dashboard finds sandboxes labelled
+              openshell.ai/managed-by=openshell and reads their A2A card), hardened pod and a
+              deny-by-default NetworkPolicy. Its controller creates the headless Service <name>,
+              so the agent URL does not change.
 */}}
 {{- if .Values.agents.enabled }}
 {{- $ns := include "multi-agents.namespace" . }}
+{{- $sandbox := eq .Values.agents.runtime "sandbox" }}
 {{- range $name := list "claims" "tenders" "postal" }}
 {{- $agent := index $.Values.agents $name }}
 {{- if $agent.enabled }}
 {{- $app := printf "%s-agent" $name }}
+{{- $pod := dict "root" $ "name" $name "agent" $agent "app" $app "sandbox" $sandbox }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -20,6 +27,7 @@ metadata:
     {{- include "multi-agents.labels" $ | nindent 4 }}
     app: {{ $app }}
     component: a2a-agent
+{{- if not $sandbox }}
 ---
 apiVersion: v1
 kind: Service
@@ -58,99 +66,69 @@ spec:
     matchLabels:
       app: {{ $app }}
   template:
-    metadata:
-      labels:
-        app: {{ $app }}
-        component: a2a-agent
-        agent-domain: {{ $name }}
-      annotations:
-        checksum/prompts: {{ $.Files.Glob "files/prompts/agents/*" | toString | sha256sum | trunc 16 }}
-    spec:
-      serviceAccountName: {{ $app }}
-      containers:
-      - name: agent
-        image: {{ include "multi-agents.image" (dict "root" $ "image" $agent.image) }}
-        imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
-        ports:
-        - containerPort: 8090
-          name: http
-          protocol: TCP
-        env:
-        - name: AGENT_ID
-          value: {{ $name | quote }}
-        - name: AGENT_PORT
-          value: "8090"
-        - name: AGENT_PUBLIC_URL
-          value: {{ printf "http://%s.%s.svc.cluster.local:8090" $app $ns | quote }}
-        - name: OGX_ENDPOINT
-          value: {{ include "multi-agents.ogx.endpoint" $ | quote }}
-        - name: OGX_DEFAULT_MODEL
-          value: {{ include "multi-agents.ogx.chatModel" ($agent.model | default $.Values.models.reasoning) | quote }}
-        {{- with $.Values.models.processing }}
-        - name: OGX_PROCESS_MODEL
-          value: {{ include "multi-agents.ogx.chatModel" . | quote }}
-        {{- end }}
-        - name: OGX_MAX_TOKENS
-          value: {{ $.Values.agents.maxTokens | quote }}
-        - name: OGX_TIMEOUT
-          value: {{ $.Values.agents.timeout | quote }}
-        {{- include "multi-agents.mcp.agentEnv" $ | nindent 8 }}
-        {{- if $.Values.guardrails.enabled }}
-        - name: GUARDRAILS_ENDPOINT
-          value: {{ include "multi-agents.guardrails.endpoint" $ | quote }}
-        - name: GUARDRAILS_CONFIG_ID
-          value: {{ $.Values.guardrails.configId | quote }}
-        {{- if $.Values.guardrails.injection.enabled }}
-        - name: GUARDRAILS_INPUT_PRECHECK_CONFIG_IDS
-          value: {{ $.Values.guardrails.injection.configId | quote }}
-        {{- end }}
-        - name: GUARDRAILS_FAIL_OPEN
-          value: {{ $.Values.guardrails.failOpen | quote }}
-        - name: GUARDRAILS_MODEL
-          value: {{ $.Values.models.guardrails | quote }}
-        {{- end }}
-        {{- if $.Values.mlflow.enabled }}
-        {{- /* same experiment as the backend: the agent spans join the backend traces (traceparent) */}}
-        {{- include "multi-agents.mlflow.env" (dict "root" $ "experiment" $.Values.mlflow.experimentName) | nindent 8 }}
-        {{- end }}
-        {{- if $.Values.spiffe.enabled }}
-        {{- include "multi-agents.spiffe.env" $ | nindent 8 }}
-        - name: SPIFFE_ALLOWED_IDS
-          value: {{ printf "/ns/%s/sa/backend" $ns | quote }}
-        {{- end }}
-        - name: PROMPTS_DIR
-          value: /opt/app-root/prompts
-        - name: LOG_LEVEL
-          value: {{ $agent.logLevel | default "INFO" | quote }}
-        volumeMounts:
-        - name: prompts
-          mountPath: /opt/app-root/prompts
-        {{- include "multi-agents.spiffe.volumeMount" $ | nindent 8 }}
-        resources:
-          {{- toYaml $agent.resources | nindent 10 }}
-        startupProbe:
-          httpGet:
-            path: /health
-            port: 8090
-          periodSeconds: 5
-          failureThreshold: 24
-        livenessProbe:
-          httpGet:
-            path: /health
-            port: 8090
-          periodSeconds: 20
-          timeoutSeconds: 3
-        readinessProbe:
-          httpGet:
-            path: /.well-known/agent-card.json
-            port: 8090
-          periodSeconds: 10
-          timeoutSeconds: 3
-      volumes:
-      - name: prompts
-        configMap:
-          name: agent-prompts
-      {{- include "multi-agents.spiffe.volume" $ | nindent 6 }}
+    {{- include "multi-agents.agent.pod" $pod | nindent 4 }}
+{{- else }}
+---
+apiVersion: agents.x-k8s.io/v1beta1
+kind: Sandbox
+metadata:
+  name: {{ $app }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+    app: {{ $app }}
+    agent-domain: {{ $name }}
+    # read by the OpenShift AI agent-ops dashboard (odh-dashboard packages/agent-ops)
+    openshell.ai/managed-by: openshell
+    opendatahub.io/agent-type: agent
+    opendatahub.io/workload-type: sandbox
+    app.kubernetes.io/component: agent
+    protocol.opendatahub.io/a2a: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+    openshift.io/display-name: {{ $agent.displayName | quote }}
+    openshift.io/description: {{ $agent.description | quote }}
+    opendatahub.io/agent-protocol: a2a
+    opendatahub.io/agent-framework: {{ $.Values.agents.framework | quote }}
+    opendatahub.io/agent-image: {{ include "multi-agents.image" (dict "root" $ "image" $agent.image) }}
+spec:
+  operatingMode: Running
+  service: true
+  podTemplate:
+    {{- include "multi-agents.agent.pod" $pod | nindent 4 }}
+---
+# Deny by default (OpenShell policy model): A2A calls from this namespace (backend) and the
+# dashboard (agent card); out only to this namespace (OGX, NeMo), MLflow and DNS. The agent never
+# calls the MCP Gateway or the models itself: OGX does.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $app }}-sandbox
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $app }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - podSelector: {}
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: {{ $.Values.agents.sandbox.dashboardNamespace }}}
+    ports: [{port: 8090, protocol: TCP}]
+  egress:
+  - to: [{podSelector: {}}]
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: {{ $.Values.agents.sandbox.mlflowNamespace }}}
+    ports: [{port: 8443, protocol: TCP}]
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: openshift-dns}
+    ports: [{port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

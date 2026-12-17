@@ -41,6 +41,8 @@ ogx:
 
 agents:
   enabled: true
+  # each agent in an Agent Sandbox (AI hub > Agents > Deployments), hardened, deny-by-default network
+  runtime: sandbox
 
 mcp:
   useMCPServerCR: true

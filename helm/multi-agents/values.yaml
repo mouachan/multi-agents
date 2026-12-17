@@ -846,10 +846,18 @@ agents:
   enabled: true
   maxTokens: 4096
   timeout: 300
+  # deployment | sandbox (Agent Sandbox, the OpenShift AI 3.6 agent deployment: templates/agents)
+  runtime: deployment
+  framework: a2a-sdk + OGX Responses
+  sandbox:
+    dashboardNamespace: redhat-ods-applications   # agent-ops reads the A2A card
+    mlflowNamespace: redhat-ods-applications
 
   claims:
     enabled: true
     replicas: 1
+    displayName: Insurance Claims Processing
+    description: "Insurance claims: OCR of the documents, similar claims (RAG), approve / deny / manual review"
     image:
       repository: claims-agent
       tag: ""                         # empty = global.imageTag
@@ -866,6 +874,8 @@ agents:
   tenders:
     enabled: true
     replicas: 1
+    displayName: Tender Analysis
+    description: "Construction tenders: requirements, internal capabilities and references, go / no-go / to analyse"
     image:
       repository: tenders-agent
       tag: ""                         # empty = global.imageTag
@@ -882,6 +892,8 @@ agents:
   postal:
     enabled: true
     replicas: 1
+    displayName: Postal Complaints Processing
+    description: "Postal complaints: parcel tracking, similar cases, refund / reship / reject / escalate"
     image:
       repository: postal-agent
       tag: ""                         # empty = global.imageTag
