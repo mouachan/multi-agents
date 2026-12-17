@@ -1119,3 +1119,16 @@ evalhub:
     caBundle:
       name: openshift-service-ca.crt   # created by OpenShift in every namespace
       key: service-ca.crt
+  # On-demand comparison of the MaaS chat models on a small benchmark, logged to one MLflow
+  # experiment (suspended CronJob, never scheduled):
+  #   oc create job --from=cronjob/evalhub-model-comparison evalhub-model-comparison-$(date +%H%M)
+  comparison:
+    enabled: true
+    models: [llama-scout-17b, gpt-oss-120b]   # served by the cluster MaaS (models.maas.chatModels)
+    provider: lighteval
+    benchmark: gsm8k                           # generative: works on chat completions endpoints
+    parameters:
+      num_examples: 10                         # the first 10 problems only: a smoke comparison
+    experiment: maas-model-comparison
+    tlsVerify: true                            # EvalHub route certificate (false: self-signed ingress)
+    timeoutSeconds: 5400
