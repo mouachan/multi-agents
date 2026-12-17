@@ -35,6 +35,15 @@ rules:
 - apiGroups: [""]
   resources: [pods]
   verbs: [get, list, delete]
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get, patch]
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, patch]
+- apiGroups: [operator.authorino.kuadrant.io]
+  resources: [authorinos]
+  verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -45,7 +54,7 @@ subjects:
 - {kind: ServiceAccount, name: kuadrant-restart, namespace: {{ $ns }}}
 ---
 # After each sync: Kuadrant not Ready because its operator started before the Gateway API
-# provider -> restart the operator pod once, then wait for Ready
+# provider -> restart the operator pod once, then wait for Ready; then Authorino TLS (idempotent)
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -69,7 +78,22 @@ spec:
         - |
           set -u
           ready() { oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'; }
-          for i in $(seq 1 30); do [ "$(ready)" = True ] && { echo "Kuadrant ready"; exit 0; }
+          authorino_tls() {
+          {{- if .Values.kuadrant.authorinoTls }}
+            CA=/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+            oc annotate service authorino-authorino-authorization -n {{ $ns }} \
+              service.beta.openshift.io/serving-cert-secret-name=authorino-server-cert --overwrite
+            oc patch authorino authorino -n {{ $ns }} --type=merge \
+              -p '{"spec":{"listener":{"tls":{"enabled":true,"certSecretRef":{"name":"authorino-server-cert"}}}}}'
+            if [ "$(oc get deploy authorino -n {{ $ns }} -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SSL_CERT_FILE")].value}')" != "$CA" ]; then
+              oc set env deployment/authorino -n {{ $ns }} SSL_CERT_FILE=$CA REQUESTS_CA_BUNDLE=$CA
+            fi
+            echo "Authorino TLS configured"
+          {{- else }}
+            :
+          {{- end }}
+          }
+          for i in $(seq 1 30); do [ "$(ready)" = True ] && { echo "Kuadrant ready"; authorino_tls; exit 0; }
             msg=$(oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')
             if echo "$msg" | grep -q "restart Kuadrant Operator pod"; then
               echo "Kuadrant: $msg -> restarting its operator"

@@ -90,11 +90,6 @@ maasGateway:
   gatewayClassName: openshift-default
   accessLabel: maas.opendatahub.io/gateway-access
 
-# Authorino <-> maas-api over TLS (service CA)
-authorinoTls:
-  enabled: true
-  namespace: kuadrant-system
-
 mlflow:
   enabled: true
   storageSize: 10Gi

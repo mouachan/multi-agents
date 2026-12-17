@@ -33,6 +33,10 @@ kuadrant:
   # The Kuadrant operator checks for a Gateway API provider at startup only: when it started before
   # the GatewayClass above, a job restarts it (Kuadrant "not installed, please restart" condition)
   restartJob: true
+  # Authorino serves gRPC over TLS (service-CA certificate) and trusts the service CA for its calls
+  # to maas-api. Done here, before OpenShift AI creates the MaaS gateway: odh-model-controller adds
+  # the gateway's TLS EnvoyFilter to Authorino only if TLS is already on when it sees the gateway.
+  authorinoTls: true
 
 # SPIFFE/SPIRE (Zero Trust Workload Identity Manager): JWT-SVIDs of the backend and the A2A agents
 spire:

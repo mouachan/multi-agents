@@ -23,15 +23,6 @@ rules:
 - apiGroups: [""]
   resources: [secrets]
   verbs: [get, create, patch, update]
-- apiGroups: [""]
-  resources: [services]
-  verbs: [get, patch]
-- apiGroups: [apps]
-  resources: [deployments]
-  verbs: [get, patch]
-- apiGroups: [operator.authorino.kuadrant.io]
-  resources: [authorinos]
-  verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -78,40 +69,3 @@ spec:
           put redhat-ai-gateway-infra maas-db-config "DB_CONNECTION_URL=postgresql://${U}:${PW}@${H}/maas_db?sslmode=require"
           put {{ $app }} mlflow-db-credentials "BACKEND_STORE_URI=postgresql://${U}:${PW}@${H}/mlflow_db?sslmode=require"
           put {{ .Values.modelRegistry.namespace }} model-registry-db "password=${PW}"
-{{- if .Values.authorinoTls.enabled }}
----
-# After the sync: Authorino serves TLS with a service-CA certificate and trusts the service CA
-# (maas-api calls it over TLS); each step is idempotent
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: rhoai-authorino-tls
-  namespace: {{ $ns }}
-  annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-spec:
-  backoffLimit: 3
-  activeDeadlineSeconds: 600
-  template:
-    spec:
-      serviceAccountName: rhoai-config
-      restartPolicy: Never
-      containers:
-      - name: authorino-tls
-        image: {{ .Values.cliImage }}
-        command: [/bin/bash, -c]
-        args:
-        - |
-          set -euo pipefail
-          N={{ .Values.authorinoTls.namespace }}
-          CA=/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt   # mounted in every pod
-          oc annotate service authorino-authorino-authorization -n $N \
-            service.beta.openshift.io/serving-cert-secret-name=authorino-server-cert --overwrite
-          oc patch authorino authorino -n $N --type=merge \
-            -p '{"spec":{"listener":{"tls":{"enabled":true,"certSecretRef":{"name":"authorino-server-cert"}}}}}'
-          if [ "$(oc get deploy authorino -n $N -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="SSL_CERT_FILE")].value}')" != "$CA" ]; then
-            oc set env deployment/authorino -n $N SSL_CERT_FILE=$CA REQUESTS_CA_BUNDLE=$CA
-          fi
-          echo "Authorino TLS configured"
-{{- end }}
