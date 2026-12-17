@@ -55,7 +55,7 @@ helm lint only logs these failures.
 {{- $mcpServers := false -}}
 {{- range $n := splitList " " (include "multi-agents.mcp.serverKeys" .) }}{{ if (index $v.mcp $n).enabled }}{{ $mcpServers = true }}{{ end }}{{ end -}}
 {{- if and $mcpServers $v.mcp.useMCPServerCR -}}
-{{- $required = append $required (list "mcp.x-k8s.io/v1alpha1/MCPServer" "MCP lifecycle operator: DataScienceCluster component mcplifecycleoperator Managed (mcp.useMCPServerCR)") -}}
+{{- $required = append $required (list "mcp.x-k8s.io/v1beta1/MCPServer" "MCP lifecycle operator: DataScienceCluster component mcplifecycleoperator Managed (mcp.useMCPServerCR)") -}}
 {{- end -}}
 {{- if $v.mcpGateway.enabled -}}
 {{- $required = append $required (list "gateway.networking.k8s.io/v1/Gateway" "Gateway API (OpenShift 4.19+) (mcpGateway.enabled)") -}}

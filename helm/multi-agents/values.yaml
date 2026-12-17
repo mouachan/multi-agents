@@ -182,7 +182,7 @@ ogx:
 # MCP Servers
 # =============================================================================
 mcp:
-  # Deploy MCP servers as MCPServer CRs (RHOAI MCP lifecycle operator, mcp.x-k8s.io/v1alpha1).
+  # Deploy MCP servers as MCPServer CRs (RHOAI MCP lifecycle operator, mcp.x-k8s.io/v1beta1).
   # false = plain Deployment + Service. Either way each server is reachable in-cluster at
   # http://<key>-server.<namespace>.svc.cluster.local:8080/mcp (Streamable HTTP; /sse kept for legacy).
   # Note: MCPServer has no imagePullPolicy — bump image tags (or use digests) on rebuilds.

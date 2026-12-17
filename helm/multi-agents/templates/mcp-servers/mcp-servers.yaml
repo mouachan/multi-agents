@@ -1,6 +1,6 @@
 {{- /*
 MCP servers — one per key in "multi-agents.mcp.serverKeys".
-mcp.useMCPServerCR=true  -> MCPServer CR (RHOAI MCP lifecycle operator, mcp.x-k8s.io/v1alpha1);
+mcp.useMCPServerCR=true  -> MCPServer CR (RHOAI MCP lifecycle operator, mcp.x-k8s.io/v1beta1);
                             the operator creates Deployment + Service "<key>-server" on port 8080.
 mcp.useMCPServerCR=false -> plain Deployment + Service.
 Every server serves Streamable HTTP on /mcp, legacy SSE on /sse and /health.
@@ -19,7 +19,7 @@ Every server serves Streamable HTTP on /mcp, legacy SSE on /sse and /health.
 {{- $checksum := include "multi-agents.checksum" $sources }}
 {{- if $root.Values.mcp.useMCPServerCR }}
 ---
-apiVersion: mcp.x-k8s.io/v1alpha1
+apiVersion: mcp.x-k8s.io/v1beta1
 kind: MCPServer
 metadata:
   annotations:
