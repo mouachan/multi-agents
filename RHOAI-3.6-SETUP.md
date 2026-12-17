@@ -34,6 +34,7 @@ everything) and let Argo CD deploy it.
 | MLflow | OTLP receiver under the tracking URI prefix (`/mlflow/v1/traces`); serving `file://` artifacts from the PVC is not supported | images v3.6.1+; artifacts on the platform S3 store |
 | NeMo Guardrails | `exposeRoute` (default true publishes the server without authentication); preconfigured guardrails; FMS removed; NeMo-driven MCP gateway coupling (`MCPGatewayConfig`) removed | `exposeRoute: false`; injection classifier; gateway-side guardrails |
 | OGX | `ogx.io/v1beta1`, refuses MCP `server_url` on private addresses | agents and playground use the external MCP Gateway URL |
+| OpenShell | Technology Preview (was Developer Preview): Red Hat images, gateway + dashboard Helm releases, OIDC, PostgreSQL | applications `openshell-prereqs`, `openshell`, `openshell-dashboard`; `sandbox-server` with client credentials (section 7) |
 | Upgrades | "cannot be paused or rolled back" | OpenShift AI and RHCL Subscriptions Manual, pinned CSV |
 
 ## 3. Ordering issues handled by the charts
@@ -123,9 +124,25 @@ stay in PostgreSQL, artifacts of the former PVC are lost).
 
 ## 7. OpenShell
 
-Technology Preview in 3.6, installed as standalone Helm releases (not by the OpenShift AI operator).
-The repository still deploys the upstream chart; the move to the productized install and to one
-sandbox per agent is in progress — see [openshell/README.md](openshell/README.md).
+Technology Preview in 3.6 (OpenShell 0.1.3), not deployed by the OpenShift AI operator: the 3.6
+installer creates two Helm releases, which Argo CD deploys here with the installer's values when
+`cluster.sandbox` is true — see [openshell/README.md](openshell/README.md).
+
+| Piece | 3.6 install guide | In this repository |
+|---|---|---|
+| Gateway | chart `oci://ghcr.io/nvidia/openshell/helm-chart` 0.1.3, HTTPS without client certificates, OIDC, Deployment on PostgreSQL, passthrough Route `gateway-<ns>.<domain>` | application `openshell` (wave 3) |
+| Dashboard | chart `oci://quay.io/ai-openshell/charts/console` 0.1.5, oauth2-proxy (keycloak-oidc, PKCE S256), edge Route `dashboard-<ns>.<domain>` | application `openshell-dashboard` (wave 3) |
+| Images | by digest from `registry.redhat.io` (+ OAuth2 Proxy) | relatedImages of `rhods-operator.3.6.0`: the example configuration's digests are not published |
+| Keycloak | realm roles `openshell-admin` / `openshell-user` (`realm_access.roles`), API audience client, confidential dashboard client, public CLI client, audience mappers | `helm/identity` (realm `sso`, teams), plus a client-credentials client for `sandbox-server` |
+| PostgreSQL 15+ | provisioned separately, URI in a Secret | `helm/platform-db` (role and database `openshell`), `sslmode=require` |
+| Key-encryption key | Secret kept by the chart (`lookup`) | generated once by `helm/openshell` (the chart's `lookup` does not work under Argo CD) |
+| Agent Sandbox | Red Hat build, installed beforehand | `helm/cluster-operators`, channel `preview-0.9` |
+
+Phase 1 (this release) replaces the former development gateway (upstream chart, unauthenticated
+callers with the mTLS client certificate) and keeps `run_python` working: `sandbox-server` uses
+OAuth client credentials and trusts the gateway CA only. Running the agents in sandboxes is a
+later phase. After the first sync, add `sandbox-server` as a member of the workspace `default`
+(OpenShell dashboard, as a member of `equipe-ops`).
 
 ## 8. Skill Registry (Technology Preview)
 
@@ -226,23 +243,29 @@ oc get route -n multi-agents | grep guardrails                                  
 oc get kuadrant kuadrant -n kuadrant-system -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'
 oc logs job/mlflow-registry-sync -n multi-agents | tail -1                   # Registry sync done: 0 failures
 oc get evalhub evalhub -n multi-agents -o jsonpath='{.status.phase}{"\n"}'  # Ready
+# with cluster.sandbox: openshell.status connected (OIDC role and workspace membership)
+oc exec -n multi-agents deploy/sandbox-server -- curl -s localhost:8080/health
 ```
 
 Then validate the business, not HTTP codes: process one case per domain (decision and reasoning),
 a chat with RAG answers, the traces of the processing in MLflow (experiment
-`multi-agent-orchestrator`), and the per-user MaaS usage (`authorized_hits` by `user`, `model`,
-`subscription` in the Prometheus of the cluster).
+`multi-agent-orchestrator`), the per-user MaaS usage (`authorized_hits` by `user`, `model`,
+`subscription` in the Prometheus of the cluster), and with OpenShell a claim payout computed by
+`run_python` (openshell/README.md).
 
 ## 12. Known limitations
 
 * OGX playground: the MCP URL is the external gateway; the dashboard's connection check may need
   CORS on the gateway (not verified). Gen AI agent profiles reference MCPServers by name (not
   documented in 3.6, not verified).
-* MaaS guardrails, Loki showback, MCP `spec.gateway` registration: not used (see above).
+* MaaS guardrails (`AIGuardrail`) and MCP `spec.gateway` registration: not used (see above).
 * The 3.6 install guide examples still show the v2 DSC fields.
 * Skill and MCP registries (Technology Preview): the MCP Registry write API is not documented in
   3.6 (shapes taken from the MLflow 3.17 server); skills point to git, so pulling them needs access
   to the repository.
 * EvalHub: the LightEval parameter `num_examples` and the `id` field of the job benchmarks follow the
-  EvalHub API reference and the dashboard examples; the first run of the comparison was not observed
-  (EvalHub was not deployed when the chart was written).
+  EvalHub API reference and the dashboard examples (first comparison verified: gsm8k on 10
+  examples, llama-scout-17b 1, gpt-oss-120b 0).
+* OpenShell: Technology Preview; the PostgreSQL URI does not verify the server certificate
+  (`sslmode=require`); workspace membership of `sandbox-server` is a manual step. The domain agents
+  run as Agent Sandboxes (section 4b), not inside OpenShell-managed sandboxes (not documented in 3.6).

@@ -7,11 +7,13 @@ Everything is deployed by Argo CD from Helm charts of this repository. An app of
 |---|---|---|---|
 | 0 | `cluster-operators` | `helm/cluster-operators` | OLM Subscriptions: Connectivity Link 1.5 (with the MCP Gateway), LWS, Kueue, JobSet, ZTWIM, OpenTelemetry, Tempo, Cluster Observability, OpenShift AI (`cluster.rhoaiChannel`). OpenShift AI and RHCL upgrade only when their `approvedCSV` changes (Manual approval) |
 | 1 | `cluster-config` | `helm/cluster-config` | Kuadrant (observability, Authorino TLS), LWS/JobSet instances, GatewayClass `openshift-default`, user workload monitoring, SPIRE, watchdog of the operators that start before a dependency |
-| 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow and the Model Registry, S3 store of the MLflow artifacts (TLS, generated credentials) |
-| 1 | `identity` | `helm/identity` | Keycloak roles of the OpenShift client in the `groups` claim, teams and demo users seeded once, OAuth `claims.groups`, cluster-admin for the role `cluster-admins` |
-| 2 | `openshell` | NVIDIA OpenShell chart (OCI, `ghcr.io/nvidia/openshell`) | OpenShell gateway, Red Hat images (`cluster.sandbox`; Agent Sandbox operator in wave 0) |
+| 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow, the Model Registry and the OpenShell gateway (`cluster.sandbox`), S3 store of the MLflow artifacts (TLS, generated credentials) |
+| 1 | `identity` | `helm/identity` | Keycloak roles of the OpenShift client in the `groups` claim, teams and demo users seeded once, OAuth `claims.groups`, cluster-admin for the role `cluster-admins`; with `cluster.sandbox` the OpenShell realm roles and OIDC clients |
+| 2 | `openshell-prereqs` | `helm/openshell` | OpenShell (`cluster.sandbox`): namespace `openshell`, credential key-encryption key, database URI and dashboard OIDC Secrets (generated or copied in the cluster) |
 | 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster (v3), `Auth` (dashboard admins = role `cluster-admins`), MaaS gateway (Route mode) and its governance check, MaaS usage metering, MLflow, Model Registry, dashboard |
-| 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak, MaaS subscriptions, OpenShell client bundle copied when `cluster.sandbox`) |
+| 3 | `openshell` | OpenShell gateway chart 0.1.3 (OCI, `ghcr.io/nvidia/openshell`) | OpenShell gateway of OpenShift AI 3.6 (Technology Preview, Red Hat images): Keycloak OIDC, PostgreSQL, passthrough Route `gateway-openshell.<domain>` (`cluster.sandbox`; Agent Sandbox operator in wave 0) |
+| 3 | `openshell-dashboard` | OpenShell console chart 0.1.5 (OCI, `quay.io/ai-openshell/charts`) | OpenShell dashboard (OIDC sign-in), edge Route `dashboard-openshell.<domain>` (`cluster.sandbox`) |
+| 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak, MaaS subscriptions; with `cluster.sandbox` the gateway CA and the OIDC client credentials of `sandbox-server` copied in) |
 
 The root Application also manages Argo CD's own settings (cluster-admin of its controller, health of
 Applications) and the OCI Helm repositories of chart sources (`gitops/apps/templates`).
@@ -49,10 +51,17 @@ Generated passwords of the Keycloak users (a cluster-admin can read them):
 oc extract secret/keycloak-demo-users -n keycloak --to=-
 ```
 
+OpenShell (`cluster.sandbox: true`) needs no secret from outside: Keycloak clients, database
+password, key-encryption key and gateway PKI are created in the cluster. One manual step remains
+(OpenShell keeps it in its database): add `sandbox-server` to its workspace, see
+[openshell/README.md](../openshell/README.md).
+
 ## Day 2
 
 * Change a chart or a value in git: Argo CD syncs it (automated, self-heal).
-* Turn on the OpenShell sandbox: `cluster.sandbox: true` (its images are public on quay.io).
+* Turn on OpenShell (Technology Preview): `cluster.sandbox: true` — Agent Sandbox operator,
+  gateway, dashboard and `run_python`; images from `registry.redhat.io` (the cluster pull secret).
+  Then the workspace membership of `sandbox-server` ([openshell/README.md](../openshell/README.md)).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
 * Upgrade OpenShift AI or Connectivity Link: their Subscriptions are Manual. Set the next CSV of

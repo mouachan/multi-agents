@@ -119,7 +119,7 @@ Run it in a terminal: `opencode run` without a terminal stops after the first to
 * `tools/list` is not filtered by profile: the developer sees every tool, and can call those of the
   profile only. A refused call answers 500 ("server returned 4xx for initialize"), not 403.
 * Claude Code in Kaiden takes Anthropic or Vertex AI models only.
-* MaaS external models and the MCP Gateway are Technology Preview, OpenShell Developer Preview.
+* MaaS external models, the MCP Gateway and OpenShell are Technology Preview.
 
 ## Troubleshooting
 
