@@ -26,6 +26,16 @@ operators:
     namespace: openshift-operators
     operatorGroup: none
     subscription: rhcl-operator-stable-redhat-operators-openshift-marketplace
+    config:
+      # OpenShift AI 3.6 docs (RHCL with more than one gateway): the CSV limits the operator to
+      # 500Mi, which the MaaS gateway + the MCP Gateway and their policies can exceed (OOM-killed)
+      resources:
+        requests: {cpu: 100m, memory: 512Mi}
+        limits: {memory: 2Gi}
+      env:
+        # MaaS docs (RHOAI-managed RHCL): the wasm plugin's 200ms auth timeout shows as intermittent
+        # 500/503 under concurrent load (several agents calling MaaS at once)
+        - {name: AUTH_SERVICE_TIMEOUT, value: "2s"}
 
   # Preview operator of RHCL 1.4 (mcp.kuadrant.io/v1alpha1), replaced by RHCL 1.5: keep it off
   mcpGateway:

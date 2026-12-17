@@ -43,5 +43,10 @@ spec:
   source: {{ $op.source | default $.Values.defaults.source }}
   sourceNamespace: {{ $op.sourceNamespace | default $.Values.defaults.sourceNamespace }}
   installPlanApproval: {{ $op.installPlanApproval | default $.Values.defaults.installPlanApproval }}
+  {{- with $op.config }}
+  # Applied by OLM to the operator's Deployment (owned by the CSV: patching it directly is reverted)
+  config:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 {{- end }}
 {{- end }}
