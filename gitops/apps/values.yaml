@@ -135,3 +135,9 @@ apps:
       models:
         external:
           host: '{{ .Values.cluster.models.externalHost }}'
+      # Skill Registry entries point to the repository and revision Argo CD deploys
+      mlflow:
+        skills:
+          git:
+            url: '{{ .Values.repoURL }}'
+            ref: '{{ .Values.targetRevision }}'
