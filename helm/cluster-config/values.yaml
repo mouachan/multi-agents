@@ -47,6 +47,7 @@ kuadrant:
 #                  limit enforced, MaaS answers 200 without a key (OpenShift AI 3.6 known issue)
 #   openTelemetry  "Cert-Manager is not available" at startup -> its webhook refuses the OpenShift
 #                  AI monitoring collector (Monitoring CR ReconcileFailed) although cert-manager runs
+#   perses         a datasource stuck on InvalidConfiguration "... not found" is touched again
 dependencyWatchdog:
   enabled: true
   schedule: "*/5 * * * *"
@@ -56,6 +57,11 @@ dependencyWatchdog:
   openTelemetry:
     enabled: true
     operatorNamespace: openshift-opentelemetry-operator
+  # Perses datasources created before what they reference (the usage-logs-all Loki datasource of
+  # the MaaS showback before the LokiStack's CA ConfigMap): the Perses operator does not retry
+  perses:
+    enabled: true
+    namespace: redhat-ods-monitoring
 
 # SPIFFE/SPIRE (Zero Trust Workload Identity Manager): JWT-SVIDs of the backend and the A2A agents
 spire:

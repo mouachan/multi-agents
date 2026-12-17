@@ -25,6 +25,9 @@ rules:
 - apiGroups: [apiextensions.k8s.io]
   resources: [customresourcedefinitions]
   verbs: [get]
+- apiGroups: [perses.dev]
+  resources: [persesdatasources]
+  verbs: [get, list, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -92,5 +95,15 @@ spec:
               else
                 echo "OpenTelemetry operator: cert-manager seen (or not installed)"
               fi
+              {{- end }}
+              {{- if $w.perses.enabled }}
+              oc get persesdatasource -n {{ $w.perses.namespace }} \
+                -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.conditions[?(@.type=="Available")].status}{"|"}{.status.conditions[?(@.type=="Available")].message}{"\n"}{end}' 2>/dev/null \
+                | while IFS='|' read -r name available message; do
+                    if [ "$available" = False ] && echo "$message" | grep -q "not found"; then
+                      echo "Perses datasource $name: $message -> reconciling it again"
+                      oc annotate persesdatasource "$name" -n {{ $w.perses.namespace }} watchdog/reconcile-at="$(date +%s)" --overwrite >/dev/null
+                    fi
+                  done
               {{- end }}
 {{- end }}
