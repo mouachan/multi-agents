@@ -12,6 +12,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
 spec:
   replicas: {{ .Values.guardrails.replicas }}
+  {{- with .Values.guardrails.resources }}
+  resources: {{- toYaml . | nindent 4 }}
+  {{- end }}
   # No Route: the agents and the backend call the Service (OpenShift AI 3.6; the default, true,
   # publishes the NeMo server without authentication, and deleting the field restores it)
   exposeRoute: false
@@ -56,4 +59,30 @@ spec:
   ingress:
     - from:
         - podSelector: {}
+{{- if include "multi-agents.mcpGateway.guardrails" . }}
+{{- $tg := .Values.mcpGateway.guardrails.server }}
+---
+# NeMo server of the MCP Gateway tool-call checks (injection classifier only, no LLM)
+apiVersion: trustyai.opendatahub.io/v1alpha1
+kind: NemoGuardrails
+metadata:
+  name: {{ $tg.name }}
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: guardrails
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  replicas: {{ $tg.replicas }}
+  exposeRoute: false
+  {{- with $tg.resources }}
+  resources: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  nemoConfigs:
+    - name: {{ .Values.guardrails.injection.configId }}
+      default: true
+      configMaps:
+        - {{ .Values.guardrails.injection.configMap }}
+{{- end }}
 {{- end }}

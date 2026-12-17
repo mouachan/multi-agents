@@ -48,7 +48,7 @@ metadata:
 type: guardrails/external/nemo
 stringData:
   config.yaml: |
-    url: {{ include "multi-agents.guardrails.endpoint" . }}
+    url: http://{{ .Values.mcpGateway.guardrails.server.name }}.{{ include "multi-agents.namespace" . }}.svc.cluster.local
     configIDs: [{{ .Values.guardrails.injection.configId | quote }}]
     model: {{ .Values.models.guardrails | quote }}
     failMode: {{ .Values.mcpGateway.guardrails.failMode }}

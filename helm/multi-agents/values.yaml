@@ -651,8 +651,11 @@ guardrails:
   enabled: true
   name: multi-agents-guardrails     # NemoGuardrails CR / Service (port 80)
   configId: multi-agents
-  # 2: the MCP Gateway checks every tool call with NeMo and refuses it when NeMo is down (deny)
   replicas: 2
+  # Guaranteed CPU: without it the checks queue up under load (several processings at once)
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {cpu: "4", memory: 4Gi}
   # Agents: allow the request when NeMo is unreachable (true) or refuse it (false)
   failOpen: true
   # LLM self-check rail on input (jailbreak / off-topic) — adds one LLM call per message.
@@ -714,6 +717,14 @@ mcpGateway:
   guardrails:
     enabled: true                 # needs guardrails.enabled and guardrails.injection.enabled
     failMode: deny                # deny: 503 when NeMo is unreachable | allow: unchecked
+    # Its own NeMo server (injection config only): the router waits at most 8 s per check, which
+    # the shared server exceeded when the PII checks of concurrent processings queued before them
+    server:
+      name: multi-agents-tool-guardrails
+      replicas: 2
+      resources:
+        requests: {cpu: "2", memory: 2Gi}
+        limits: {cpu: "4", memory: 4Gi}
   # Isolated MCP Gateway instance for this namespace (own Gateway + MCPGatewayExtension);
   # the shared mcp-system gateway is not modified. The mcp-gateway controller (mcp-system)
   # deploys the broker in this namespace.
