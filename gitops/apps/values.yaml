@@ -16,6 +16,10 @@ cluster:
   rhoaiChannel: ""                                 # e.g. stable-3.6; empty: OpenShift AI not installed
   rhoaiCSV: ""                                     # CSV to install/keep, e.g. rhods-operator.3.6.0 (Manual approval)
   sandbox: false                                   # OpenShell (Technology Preview): gateway, dashboard, run_python
+  # with sandbox: the A2A agents in OpenShell sandboxes (one sandbox and one policy per agent), the
+  # Keycloak automation client (openshell-admin) and the reconciler of multi-agents, which also makes
+  # sandbox-server a member of its workspace (openshell/README.md)
+  sandboxAgents: false
   keycloak:
     url: REPLACE_WITH_KEYCLOAK_URL                 # https://<keycloak route>
     realm: sso
@@ -85,6 +89,8 @@ apps:
       openshell:                                   # OpenShell realm roles and OIDC clients
         enabled: '{{ .Values.cluster.sandbox }}'
         dashboardHost: 'dashboard-openshell.{{ .Values.cluster.domain }}'
+        automationClient:                          # openshell-admin client of the reconciler
+          enabled: '{{ and .Values.cluster.sandbox .Values.cluster.sandboxAgents }}'
 
   # ---------------------------------------------------------------------------------------------
   # OpenShell (OpenShift AI 3.6, Technology Preview; openshell/README.md): not deployed by the
@@ -220,6 +226,13 @@ apps:
           enabled: '{{ .Values.cluster.sandbox }}'
           env:
             OPENSHELL_OIDC_ISSUER: '{{ .Values.cluster.keycloak.issuer }}'   # client credentials of sandbox-server
+      # the agents in OpenShell sandboxes, created and kept by the reconciler (helm/multi-agents
+      # templates/openshell); otherwise Agent Sandboxes (values-rhoai36.yaml)
+      agents:
+        runtime: '{{ ternary "openshell" "sandbox" (and .Values.cluster.sandbox .Values.cluster.sandboxAgents) }}'
+      openshell:
+        reconciler:
+          enabled: '{{ and .Values.cluster.sandbox .Values.cluster.sandboxAgents }}'
       models:
         external:
           host: '{{ .Values.cluster.models.externalHost }}'
