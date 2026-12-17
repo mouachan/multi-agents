@@ -12,6 +12,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
 spec:
   replicas: {{ .Values.guardrails.replicas }}
+  # No Route: the agents and the backend call the Service (OpenShift AI 3.6; the default, true,
+  # publishes the NeMo server without authentication, and deleting the field restores it)
+  exposeRoute: false
   nemoConfigs:
     - name: {{ .Values.guardrails.configId }}
       default: true
@@ -29,8 +32,8 @@ spec:
           name: {{ include "multi-agents.guardrails.llmKeySecret" . }}
           key: api-key
 ---
-# The operator exposes the NeMo server through a public Route without authentication:
-# only the pods of this namespace (agents, backend) may reach it.
+# Only the pods of this namespace (agents, backend) may reach the NeMo server. NetworkPolicies add
+# up: the operator's own policy (OpenShift AI 3.6) may admit more, hence exposeRoute: false above.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
