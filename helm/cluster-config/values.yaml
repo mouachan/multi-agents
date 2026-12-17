@@ -37,6 +37,8 @@ kuadrant:
   # to maas-api. Done here, before OpenShift AI creates the MaaS gateway: odh-model-controller adds
   # the gateway's TLS EnvoyFilter to Authorino only if TLS is already on when it sees the gateway.
   authorinoTls: true
+  # Kuadrant observability: Prometheus scrapes Limitador (MaaS token usage and rate limits)
+  observability: true
 
 # Operators that check a dependency only when they start, and stay broken when it came later (fresh
 # install, and every cluster restart when their pod comes up first). Every few minutes a CronJob

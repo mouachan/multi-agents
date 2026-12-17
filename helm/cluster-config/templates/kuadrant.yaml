@@ -15,7 +15,11 @@ metadata:
   namespace: {{ $ns }}
   annotations:
     {{- include "cluster-config.crAnnotations" . | nindent 4 }}
-spec: {}
+spec:
+  {{- if .Values.kuadrant.observability }}
+  # PodMonitor on Limitador: the token and request counts of the MaaS usage dashboard
+  observability: {enable: true}
+  {{- end }}
 {{- if .Values.kuadrant.restartJob }}
 ---
 apiVersion: v1

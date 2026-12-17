@@ -99,6 +99,18 @@ maasGateway:
     kuadrantNamespace: kuadrant-system
     rhclOperatorNamespace: openshift-operators
 
+# MaaS usage metering (Prometheus): the tenant labels its usage metrics, and the MaaS controller
+# deploys the usage dashboard (Observe & monitor). The Loki showback (preferred in 3.6, per-user
+# "My Usage") needs the Loki and Cluster Logging operators and an S3 bucket Loki can verify.
+maasTelemetry:
+  enabled: true
+  metrics:
+    captureOrganization: true
+    captureUser: true          # per-user usage: few users here (cardinality, see the 3.6 docs)
+    captureGroup: true         # the Keycloak teams
+    captureModelUsage: true
+  usageMetricsDashboard: true  # legacy Prometheus dashboard, opt-in in 3.6
+
 mlflow:
   enabled: true
   # Artifacts on the platform S3 store (chart platform-db, objectStore); false: a PVC (dev only)
