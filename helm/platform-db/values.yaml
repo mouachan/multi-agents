@@ -21,6 +21,16 @@ resources:
   requests: {cpu: 100m, memory: 256Mi}
   limits: {cpu: "1", memory: 1Gi}
 
+# OpenShell gateway (OpenShift AI 3.6, Technology Preview): its own login role, owner of its
+# database, password generated once in Secret <secret> (keys username, password, database, uri).
+# helm/openshell copies the uri to the gateway's namespace. The gateway image does not trust the
+# service CA: the URI asks for TLS without certificate verification (sslmode=require).
+openshell:
+  enabled: false
+  user: openshell
+  database: openshell_db
+  secret: rhoai-db-openshell
+
 # S3 object store of the platform: the MLflow artifacts (OpenShift AI 3.6 docs: serving artifacts
 # from a file:// destination on the MLflow PVC is not supported, S3 is). TLS from the service CA,
 # credentials generated in the cluster once (Secret rhoai-objectstore-credentials).

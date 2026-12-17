@@ -1,4 +1,5 @@
 {{- $ns := .Values.namespace }}
+{{- $os := .Values.openshell }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -59,18 +60,37 @@ spec:
       containers:
       - name: credentials
         image: {{ .Values.cliImage }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 512Mi}     # oc discovery cache of the OpenShift AI CRDs
         command: [/bin/bash, -c]
         args:
         - |
           set -euo pipefail
-          if oc get secret rhoai-db-credentials -n {{ $ns }} >/dev/null 2>&1; then echo "Secret rhoai-db-credentials kept"; exit 0; fi
           rand() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
-          oc create secret generic rhoai-db-credentials -n {{ $ns }} \
-            --from-literal=POSTGRESQL_USER={{ .Values.user }} \
-            --from-literal=POSTGRESQL_DATABASE={{ .Values.database }} \
-            --from-literal=POSTGRESQL_PASSWORD="$(rand)" \
-            --from-literal=POSTGRESQL_ADMIN_PASSWORD="$(rand)" >/dev/null
-          echo "Secret rhoai-db-credentials created"
+          if oc get secret rhoai-db-credentials -n {{ $ns }} >/dev/null 2>&1; then echo "Secret rhoai-db-credentials kept"
+          else
+            oc create secret generic rhoai-db-credentials -n {{ $ns }} \
+              --from-literal=POSTGRESQL_USER={{ .Values.user }} \
+              --from-literal=POSTGRESQL_DATABASE={{ .Values.database }} \
+              --from-literal=POSTGRESQL_PASSWORD="$(rand)" \
+              --from-literal=POSTGRESQL_ADMIN_PASSWORD="$(rand)" >/dev/null
+            echo "Secret rhoai-db-credentials created"
+          fi
+          {{- if $os.enabled }}
+          # OpenShell gateway: hex password, safe in the URI and in SQL literals
+          if oc get secret {{ $os.secret }} -n {{ $ns }} >/dev/null 2>&1; then echo "Secret {{ $os.secret }} kept"
+          else
+            pw=$(rand)
+            oc create secret generic {{ $os.secret }} -n {{ $ns }} \
+              --from-literal=username={{ $os.user }} \
+              --from-literal=password="$pw" \
+              --from-literal=database={{ $os.database }} \
+              --from-literal=uri="postgresql://{{ $os.user }}:$pw@rhoai-postgres.{{ $ns }}.svc:5432/{{ $os.database }}?sslmode=require" >/dev/null
+            unset pw
+            echo "Secret {{ $os.secret }} created"
+          fi
+          {{- end }}
 ---
 # After the sync: the other databases (owner {{ .Values.user }}), created when missing
 apiVersion: batch/v1
@@ -91,6 +111,14 @@ spec:
       containers:
       - name: databases
         image: {{ .Values.cliImage }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 512Mi}     # oc discovery cache of the OpenShift AI CRDs
+        {{- if $os.enabled }}
+        env:
+        - name: OPENSHELL_DB_PASSWORD
+          valueFrom: {secretKeyRef: {name: {{ $os.secret }}, key: password}}
+        {{- end }}
         command: [/bin/bash, -c]
         args:
         - |
@@ -100,4 +128,14 @@ spec:
           {{- range .Values.databases }}
           if [ "$(psql "SELECT 1 FROM pg_database WHERE datname='{{ . }}'")" = 1 ]; then echo "database {{ . }} exists"
           else psql 'CREATE DATABASE "{{ . }}" OWNER {{ $.Values.user }}' && echo "database {{ . }} created"; fi
+          {{- end }}
+          {{- if $os.enabled }}
+          # OpenShell gateway: its login role, password set from the Secret at every sync. The SQL goes
+          # through stdin: exec arguments are part of the request URL (API server audit log)
+          if [ "$(psql "SELECT 1 FROM pg_roles WHERE rolname='{{ $os.user }}'")" = 1 ]; then verb=ALTER; else verb=CREATE; fi
+          printf "%s ROLE %s LOGIN PASSWORD '%s';\n" "$verb" '{{ $os.user }}' "$OPENSHELL_DB_PASSWORD" \
+            | oc exec -i -n {{ $ns }} deploy/rhoai-postgres -- psql -U postgres -v ON_ERROR_STOP=1 -q >/dev/null
+          echo "role {{ $os.user }}: $verb"
+          if [ "$(psql "SELECT 1 FROM pg_database WHERE datname='{{ $os.database }}'")" = 1 ]; then echo "database {{ $os.database }} exists"
+          else psql 'CREATE DATABASE "{{ $os.database }}" OWNER {{ $os.user }}' && echo "database {{ $os.database }} created"; fi
           {{- end }}
