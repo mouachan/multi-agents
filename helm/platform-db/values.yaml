@@ -29,7 +29,10 @@ objectStore:
   # MinIO community images are no longer published: Chainguard rebuild (same as the demo's MinIO)
   image: cgr.dev/chainguard/minio:latest-dev@sha256:12706237289ea1df7cf41e84af3251ada57a036838c9b62e7c9a8a76d0092ba5
   clientImage: cgr.dev/chainguard/minio-client:latest-dev@sha256:799f7e86017c3ee8d00f6372e1ee28dd73453f271d5b306a47af8e8a408a777a
-  buckets: [mlflow]
+  buckets: [mlflow, usage-logs]
+  # Route (reencrypt, the cluster's ingress certificate): Loki verifies its S3 endpoint against the
+  # system CAs only (DSCI usageLogs has no CA field), not the service CA of the in-cluster endpoint
+  route: true
   storage:
     size: 10Gi
     storageClassName: ""

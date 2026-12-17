@@ -42,6 +42,19 @@ metadata:
 spec:
   selector: {app: rhoai-objectstore}
   ports: [{name: s3, port: 9000, targetPort: 9000}]
+{{- if $o.route }}
+---
+# S3 API only (no console); host <name>-<namespace>.<apps domain>, under the ingress wildcard certificate
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: rhoai-objectstore
+  namespace: {{ $ns }}
+spec:
+  to: {kind: Service, name: rhoai-objectstore}
+  port: {targetPort: s3}
+  tls: {termination: reencrypt, insecureEdgeTerminationPolicy: Redirect}
+{{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

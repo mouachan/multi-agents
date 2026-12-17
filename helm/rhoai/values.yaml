@@ -22,6 +22,11 @@ dsci:
     alerting: {}
     metrics: {replicas: 1, storage: {size: 5Gi, retention: 90d}}
     traces: {sampleRatio: "0.1", storage: {backend: pv, retention: 2160h}}
+    # MaaS usage logs (Loki showback, "Usage" / "My Usage" pages): a LokiStack on the platform S3
+    # store (bucket usage-logs, Secret written by the connections job). 1x.demo: smallest size
+    usageLogs:
+      size: 1x.demo
+      storage: {type: s3, secretName: rhoai-usage-logs-s3, credentialMode: static}
   trustedCABundle: {managementState: Managed, customCABundle: ""}
 
 # Who administers / uses the OpenShift AI dashboard: OpenShift groups, synced from the Keycloak roles
@@ -99,9 +104,8 @@ maasGateway:
     kuadrantNamespace: kuadrant-system
     rhclOperatorNamespace: openshift-operators
 
-# MaaS usage metering (Prometheus): the tenant labels its usage metrics, and the MaaS controller
-# deploys the usage dashboard (Observe & monitor). The Loki showback (preferred in 3.6, per-user
-# "My Usage") needs the Loki and Cluster Logging operators and an S3 bucket Loki can verify.
+# MaaS usage metering: Prometheus metrics labelled by the tenant (legacy usage dashboard) and the
+# usage logs of the Loki showback (preferred in 3.6: "Usage" and per-user "My Usage" pages).
 maasTelemetry:
   enabled: true
   metrics:
@@ -110,6 +114,11 @@ maasTelemetry:
     captureGroup: true         # the Keycloak teams
     captureModelUsage: true
   usageMetricsDashboard: true  # legacy Prometheus dashboard, opt-in in 3.6
+  # usage logs of the Loki showback (dsci.monitoring.usageLogs)
+  logs:
+    captureOrganization: true
+    captureUser: true          # "My Usage" per user
+  usageLogsBucket: usage-logs
 
 mlflow:
   enabled: true

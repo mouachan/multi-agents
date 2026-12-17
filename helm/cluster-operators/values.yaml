@@ -121,6 +121,25 @@ operators:
     operatorGroup: all
     subscription: agent-sandbox-operator
 
+  # MaaS showback (OpenShift AI 3.6 usage logs): the DSCI usageLogs creates a LokiStack; the docs
+  # install the Loki and Cluster Logging operators for usage logs
+  loki:
+    enabled: true
+    package: loki-operator
+    channel: stable-6.7
+    namespace: openshift-operators-redhat
+    namespaceLabels: {openshift.io/cluster-monitoring: "true"}
+    operatorGroup: all
+    subscription: loki-operator
+  clusterLogging:
+    enabled: true
+    package: cluster-logging
+    channel: stable-6.7
+    namespace: openshift-logging
+    namespaceLabels: {openshift.io/cluster-monitoring: "true"}
+    operatorGroup: all
+    subscription: cluster-logging
+
   # Often installed with the cluster (RHDP sandboxes): enable it only where it is missing
   certManager:
     enabled: false

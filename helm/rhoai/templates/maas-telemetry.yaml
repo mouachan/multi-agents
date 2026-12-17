@@ -16,6 +16,9 @@ spec:
   telemetry:
     enabled: true
     metrics: {{- toYaml .Values.maasTelemetry.metrics | nindent 6 }}
+    {{- with .Values.maasTelemetry.logs }}
+    logs: {{- toYaml . | nindent 6 }}
+    {{- end }}
 ---
 apiVersion: maas.opendatahub.io/v1alpha1
 kind: Config

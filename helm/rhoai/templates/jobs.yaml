@@ -80,4 +80,21 @@ spec:
             --dry-run=client -o yaml | oc apply -f - >/dev/null
           echo "secret {{ $app }}/mlflow-s3-credentials up to date"
           {{- end }}
+          {{- with .Values.dsci.monitoring.usageLogs }}
+          {{- if .storage }}
+          # MaaS usage logs (LokiStack of the DSCI): the platform S3 store through its Route, whose
+          # ingress certificate Loki trusts
+          okey() { oc get secret rhoai-objectstore-credentials -n {{ $ns }} -o jsonpath="{.data.$1}" | base64 -d; }
+          for i in $(seq 1 30); do oc get secret rhoai-objectstore-credentials -n {{ $ns }} >/dev/null 2>&1 && break; sleep 10; done
+          oc get namespace {{ $.Values.dsci.monitoring.namespace }} >/dev/null 2>&1 || oc create namespace {{ $.Values.dsci.monitoring.namespace }} >/dev/null
+          oc create secret generic {{ .storage.secretName }} -n {{ $.Values.dsci.monitoring.namespace }} \
+            --from-literal=access_key_id="$(okey MINIO_ROOT_USER)" \
+            --from-literal=access_key_secret="$(okey MINIO_ROOT_PASSWORD)" \
+            --from-literal=bucketnames={{ $.Values.maasTelemetry.usageLogsBucket }} \
+            --from-literal=endpoint=https://rhoai-objectstore-{{ $ns }}.{{ include "rhoai.domain" $ }} \
+            --from-literal=region=us-east-1 --from-literal=insecure=false --from-literal=s3ForcePathStyle=true \
+            --dry-run=client -o yaml | oc apply -f - >/dev/null
+          echo "secret {{ $.Values.dsci.monitoring.namespace }}/{{ .storage.secretName }} up to date"
+          {{- end }}
+          {{- end }}
           put {{ .Values.modelRegistry.namespace }} model-registry-db "password=${PW}"
