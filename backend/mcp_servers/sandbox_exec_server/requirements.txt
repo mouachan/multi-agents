@@ -1,3 +1,4 @@
 pyyaml>=6.0
-# OpenShell Python SDK, pinned to the gateway version (v0.1.2-rhaiv.5)
-openshell==0.1.2
+# OpenShell Python SDK, pinned to the gateway version (OpenShift AI 3.6: OpenShell 0.1.3);
+# ClientCredentialsAuth gets the OIDC bearer token of the gateway
+openshell==0.1.3

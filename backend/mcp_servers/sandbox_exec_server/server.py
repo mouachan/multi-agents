@@ -13,14 +13,19 @@ sandboxes left by previous pods are deleted (the server runs as a single replica
 enforced by the kernel on every run either way. SANDBOX_REUSE=false gives one
 throw-away sandbox per call.
 
-OpenShell (NVIDIA, Developer Preview in RHOAI 3.5) enforces the policy in the
-kernel (Landlock, seccomp, network namespace + proxy); the gateway is reached over
-mTLS with the client bundle mounted in OPENSHELL_TLS_DIR.
+OpenShell 0.1.3 (Technology Preview in Red Hat OpenShift AI 3.6) enforces the policy in
+the kernel (Landlock, seccomp, network namespace + proxy). The gateway serves HTTPS and
+authenticates callers with OIDC: this server trusts the gateway CA only (OPENSHELL_CA_FILE,
+no client certificate) and gets its bearer token with the OAuth client credentials of a
+Keycloak client whose service account has the OpenShell user role (OPENSHELL_OIDC_*). That
+identity must be a member of OPENSHELL_WORKSPACE. OPENSHELL_BEARER_TOKEN (a static token) and
+OPENSHELL_TLS_DIR (the mTLS client bundle of a gateway without OIDC) are still accepted.
 Besides /mcp it serves the backend's sandbox page: /policy (the policy in force) and /demo/{scenario}
 (fixed isolation scenarios).
 """
 
 import asyncio
+import functools
 import logging
 import os
 import re
@@ -32,7 +37,7 @@ from typing import Any, Dict, List
 
 import yaml
 from google.protobuf import json_format
-from openshell import SandboxClient, TlsConfig
+from openshell import ClientCredentialsAuth, SandboxClient, TlsConfig
 from openshell._proto import openshell_pb2
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -44,9 +49,16 @@ from shared.tools import ToolError, tool
 logger = logging.getLogger(__name__)
 
 OPENSHELL_ENDPOINT = os.getenv("OPENSHELL_ENDPOINT", "openshell.openshell.svc:8080")
-OPENSHELL_TLS_DIR = os.getenv("OPENSHELL_TLS_DIR", "/etc/openshell/mtls")
-OPENSHELL_BEARER_TOKEN = os.getenv("OPENSHELL_BEARER_TOKEN", "")
 OPENSHELL_WORKSPACE = os.getenv("OPENSHELL_WORKSPACE", "default")
+# Gateway trust: the ca.crt of its PKI (Secret openshell-client-tls of the gateway namespace)
+OPENSHELL_CA_FILE = os.getenv("OPENSHELL_CA_FILE", "/etc/openshell/client/ca.crt")
+# Caller identity: OAuth client credentials (issuer = Keycloak realm), token cached until expiry
+OPENSHELL_OIDC_ISSUER = os.getenv("OPENSHELL_OIDC_ISSUER", "")
+OPENSHELL_OIDC_CLIENT_ID = os.getenv("OPENSHELL_OIDC_CLIENT_ID", "")
+OPENSHELL_OIDC_CLIENT_SECRET = os.getenv("OPENSHELL_OIDC_CLIENT_SECRET", "")
+# Alternatives: a static bearer token, or the mTLS client bundle of a gateway without OIDC
+OPENSHELL_BEARER_TOKEN = os.getenv("OPENSHELL_BEARER_TOKEN", "")
+OPENSHELL_TLS_DIR = os.getenv("OPENSHELL_TLS_DIR", "")
 SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "")
 SANDBOX_POLICY_FILE = os.getenv("SANDBOX_POLICY_FILE", "/etc/openshell/policy/code-sandbox-policy.yaml")
 SANDBOX_READY_TIMEOUT = float(os.getenv("SANDBOX_READY_TIMEOUT", "120"))
@@ -84,10 +96,42 @@ def _policy_dict() -> Dict[str, Any]:
     }
 
 
+def _tls() -> TlsConfig:
+    """The gateway CA (HTTPS + OIDC), or the whole mTLS bundle when OPENSHELL_TLS_DIR is set."""
+    if OPENSHELL_TLS_DIR:
+        tls_dir = Path(OPENSHELL_TLS_DIR)
+        return TlsConfig(ca_path=tls_dir / "ca.crt", cert_path=tls_dir / "tls.crt", key_path=tls_dir / "tls.key")
+    return TlsConfig(ca_path=Path(OPENSHELL_CA_FILE)) if OPENSHELL_CA_FILE else TlsConfig()
+
+
+@functools.lru_cache(maxsize=1)
+def _client_credentials() -> ClientCredentialsAuth:
+    """One provider for the process: every client shares its cached token (health probes included)."""
+    if not (OPENSHELL_OIDC_CLIENT_ID and OPENSHELL_OIDC_CLIENT_SECRET):
+        raise RuntimeError("OPENSHELL_OIDC_ISSUER needs OPENSHELL_OIDC_CLIENT_ID and OPENSHELL_OIDC_CLIENT_SECRET")
+    return ClientCredentialsAuth(issuer=OPENSHELL_OIDC_ISSUER, client_id=OPENSHELL_OIDC_CLIENT_ID,
+                                 client_secret=OPENSHELL_OIDC_CLIENT_SECRET)
+
+
+def _auth() -> Dict[str, Any]:
+    """SandboxClient keyword for the caller identity: client credentials, a static token, or none."""
+    if OPENSHELL_OIDC_ISSUER:
+        return {"client_credentials": _client_credentials()}
+    if OPENSHELL_BEARER_TOKEN:
+        return {"bearer_token": OPENSHELL_BEARER_TOKEN}
+    return {}
+
+
+def _auth_mode() -> str:
+    if OPENSHELL_OIDC_ISSUER:
+        return f"oidc client credentials ({OPENSHELL_OIDC_CLIENT_ID})"
+    if OPENSHELL_BEARER_TOKEN:
+        return "bearer token"
+    return "mtls client certificate" if OPENSHELL_TLS_DIR else "none"
+
+
 def _client() -> SandboxClient:
-    tls_dir = Path(OPENSHELL_TLS_DIR)
-    tls = TlsConfig(ca_path=tls_dir / "ca.crt", cert_path=tls_dir / "tls.crt", key_path=tls_dir / "tls.key")
-    return SandboxClient(OPENSHELL_ENDPOINT, tls=tls, bearer_token=OPENSHELL_BEARER_TOKEN or None)
+    return SandboxClient(OPENSHELL_ENDPOINT, tls=_tls(), **_auth())
 
 
 def _denials(stderr: str, stdout: str) -> List[Dict[str, str]]:
@@ -249,15 +293,19 @@ async def run_python(code: str, timeout_s: int = 20) -> Dict[str, Any]:
 # =============================================================================
 
 async def health_check(request):
-    """The server is healthy without the gateway; the gateway status is reported."""
+    """The server is healthy without the gateway; the gateway status is reported, connected only
+    when this identity can list the sandboxes of its workspace (OIDC role and workspace membership)."""
+    gateway: Dict[str, Any] = {"endpoint": OPENSHELL_ENDPOINT, "workspace": OPENSHELL_WORKSPACE, "auth": _auth_mode()}
     try:
         def _health():
             with _client() as client:
-                return client.health().version
+                version = client.health().version
+                next(client.list(workspace=OPENSHELL_WORKSPACE, page_size=1))
+                return version
         version = await asyncio.wait_for(asyncio.to_thread(_health), timeout=5)
-        gateway = {"status": "connected", "endpoint": OPENSHELL_ENDPOINT, "version": version}
+        gateway.update(status="connected", version=version)
     except Exception as e:
-        gateway = {"status": "unavailable", "endpoint": OPENSHELL_ENDPOINT, "error": str(e)[:200]}
+        gateway.update(status="unavailable", error=str(e)[:200])
     return JSONResponse({"status": "healthy", "service": "sandbox-exec-server", "openshell": gateway})
 
 
@@ -302,6 +350,7 @@ def _policy_info() -> Dict[str, Any]:
         "image": SANDBOX_IMAGE,
         "gateway": OPENSHELL_ENDPOINT,
         "workspace": OPENSHELL_WORKSPACE,
+        "auth": _auth_mode(),
         "python": PYTHON,
         "reuse": SANDBOX_REUSE,
         "warm_sandbox": _warm.name or None,
@@ -333,7 +382,7 @@ async def demo(request: Request) -> JSONResponse:
 
 
 if __name__ == "__main__":
-    logger.info(f"OpenShell gateway: {OPENSHELL_ENDPOINT} (workspace {OPENSHELL_WORKSPACE})")
+    logger.info(f"OpenShell gateway: {OPENSHELL_ENDPOINT} (workspace {OPENSHELL_WORKSPACE}, auth {_auth_mode()})")
     logger.info(f"Sandbox image: {SANDBOX_IMAGE}, policy: {SANDBOX_POLICY_FILE}")
     if SANDBOX_REUSE and SANDBOX_IMAGE:
         threading.Thread(target=_warm.prewarm, name="sandbox-prewarm", daemon=True).start()
