@@ -11,6 +11,9 @@ metadata:
   namespace: models-as-a-service
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    {{- with .Values.maasGateway.extprocMaxRequests }}
+    maas.opendatahub.io/experimental-extproc-max-requests: {{ . | quote }}
+    {{- end }}
     argocd.argoproj.io/sync-options: ServerSideApply=true,SkipDryRunOnMissingResource=true,Prune=false,Delete=false
 spec:
   telemetry:

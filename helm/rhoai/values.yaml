@@ -99,6 +99,11 @@ maasGateway:
   # gets 401. RHCL started before a dependency enforces nothing and MaaS answers 200 (OpenShift
   # AI 3.6 known issue, "fail open"): the job then restarts the RHCL operator, and fails if it
   # still answers anything but 401
+  # Concurrent requests of the payload-processing ExtProc (Praxis, Technology Preview) per gateway
+  # replica, annotation of the tenant (MaaSTenantConfig). Default 8, fail closed: past it the
+  # gateway answers 500 (ext_proc overflow), e.g. three agents processing at once plus an EvalHub
+  # run. Its memory grows with it (requests x body size); the demo's bodies are small
+  extprocMaxRequests: 32
   governanceCheck:
     enabled: true
     kuadrantNamespace: kuadrant-system
