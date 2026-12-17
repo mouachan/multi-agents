@@ -1,12 +1,14 @@
 {{- if and .Values.maasGateway.enabled .Values.maasGateway.governanceCheck.enabled }}
 {{- $c := .Values.maasGateway.governanceCheck }}
 {{- $host := printf "%s.%s" .Values.maasGateway.hostnamePrefix (include "rhoai.domain" .) }}
+{{- /* not in openshift-ingress: its openshift-ingress-deny-all policy blocks the API server */}}
+{{- $ns := .Values.database.namespace }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: maas-governance-check
-  namespace: openshift-ingress
+  namespace: {{ $ns }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -29,13 +31,13 @@ metadata:
   name: maas-governance-check
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: maas-governance-check}
 subjects:
-- {kind: ServiceAccount, name: maas-governance-check, namespace: openshift-ingress}
+- {kind: ServiceAccount, name: maas-governance-check, namespace: {{ $ns }}}
 ---
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: maas-governance-check
-  namespace: openshift-ingress
+  namespace: {{ $ns }}
   annotations:
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation

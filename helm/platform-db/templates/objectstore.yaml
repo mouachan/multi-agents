@@ -120,6 +120,7 @@ spec:
         args:
         - |
           set -euo pipefail
+          mkdir -p "$MC_CONFIG_DIR/certs/CAs" && cp /service-ca/service-ca.crt "$MC_CONFIG_DIR/certs/CAs/"
           for i in $(seq 1 30); do
             mc alias set platform https://rhoai-objectstore.{{ $ns }}.svc:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 && break
             sleep 10
@@ -128,11 +129,11 @@ spec:
           mc mb --ignore-existing platform/{{ . }}
           {{- end }}
         env:
-        - {name: MC_CONFIG_DIR, value: /tmp/.mc}
+        - {name: MC_CONFIG_DIR, value: /tmp/mc}
         envFrom: [{secretRef: {name: rhoai-objectstore-credentials}}]
         volumeMounts:
         - {name: tmp, mountPath: /tmp}
-        - {name: service-ca, mountPath: /tmp/.mc/certs/CAs, readOnly: true}
+        - {name: service-ca, mountPath: /service-ca, readOnly: true}
       volumes:
       - {name: tmp, emptyDir: {}}
       - {name: service-ca, configMap: {name: openshift-service-ca.crt, items: [{key: service-ca.crt, path: service-ca.crt}]}}
