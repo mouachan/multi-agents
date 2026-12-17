@@ -105,7 +105,7 @@ spec:
         - |
           set -euo pipefail
           N={{ .Values.authorinoTls.namespace }}
-          CA=/etc/ssl/certs/openshift-service-ca/service-ca-bundle.crt
+          CA=/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt   # mounted in every pod
           oc annotate service authorino-authorino-authorization -n $N \
             service.beta.openshift.io/serving-cert-secret-name=authorino-server-cert --overwrite
           oc patch authorino authorino -n $N --type=merge \

@@ -1,46 +1,66 @@
 {{- if .Values.maasGateway.enabled }}
 {{- $domain := include "rhoai.domain" . }}
-{{- if hasPrefix "REPLACE" .Values.cluster.ingressCertificateSecret }}{{ fail "cluster.ingressCertificateSecret is a placeholder: the Secret of the default ingress certificate (oc get ingresscontroller default -n openshift-ingress-operator)" }}{{ end }}
-# maas-api requires an external hostname on the gateway listener and a LoadBalancer Service:
-# the MaaS is public on maas.<apps-domain> (the wildcard ingress certificate covers it)
+{{- $tls := "maas-gw-service-tls" }}
+{{- $svc := printf "maas-default-gateway-%s" .Values.maasGateway.gatewayClassName }}
+# Created before the DSC turns modelsAsAService on (MaaS 3.6 install order)
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: maas-default-gateway-config
+  name: gw-options
   namespace: openshift-ingress
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 data:
   service: |
-    spec:
-      type: LoadBalancer
-    {{- with .Values.maasGateway.serviceAnnotations }}
     metadata:
       annotations:
-        {{- toYaml . | nindent 8 }}
-    {{- end }}
+        service.beta.openshift.io/serving-cert-secret-name: "{{ $tls }}"
+    spec:
+      type: ClusterIP
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: maas-default-gateway
   namespace: openshift-ingress
+  labels:
+    app.kubernetes.io/name: maas
+    app.kubernetes.io/component: gateway
+    opendatahub.io/managed: "false"
   annotations:
-    argocd.argoproj.io/sync-wave: "3"            # after the DSC: its GatewayClass comes with it
+    argocd.argoproj.io/sync-wave: "1"
     opendatahub.io/managed: "false"
     security.opendatahub.io/authorino-tls-bootstrap: "true"
 spec:
-  gatewayClassName: data-science-gateway-class
+  gatewayClassName: {{ .Values.maasGateway.gatewayClassName }}
   infrastructure:
-    parametersRef: {group: "", kind: ConfigMap, name: maas-default-gateway-config}
+    parametersRef: {group: "", kind: ConfigMap, name: gw-options}
   listeners:
   - name: https
-    hostname: {{ .Values.maasGateway.hostnamePrefix }}.{{ $domain }}
     port: 443
     protocol: HTTPS
+    allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchLabels:
+            {{ .Values.maasGateway.accessLabel }}: "true"
     tls:
       mode: Terminate
-      certificateRefs: [{group: "", kind: Secret, name: {{ .Values.cluster.ingressCertificateSecret }}}]
-    allowedRoutes: {namespaces: {from: All}}
+      certificateRefs: [{group: "", kind: Secret, name: {{ $tls }}}]
+---
+# The router re-encrypts to the gateway; without destinationCACertificate it trusts the service CA
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: maas-gateway-route
+  namespace: openshift-ingress
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  host: {{ .Values.maasGateway.hostnamePrefix }}.{{ $domain }}
+  to: {kind: Service, name: {{ $svc }}, weight: 100}
+  port: {targetPort: 443}
+  tls: {termination: reencrypt, insecureEdgeTerminationPolicy: Redirect}
 {{- end }}

@@ -21,7 +21,7 @@ operators:
   rhcl:
     enabled: true
     package: rhcl-operator
-    channel: stable                 # 1.4.1 or later; never 1.4.0 (MaaS authentication bypass)
+    channel: stable-1.5             # OpenShift AI 3.6 MaaS needs RHCL 1.5.0+ (1.4.x can hang responses)
     namespace: openshift-operators
     operatorGroup: none
     subscription: rhcl-operator-stable-redhat-operators-openshift-marketplace

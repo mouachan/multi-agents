@@ -5,7 +5,6 @@ targetRevision: main            # the branch Argo CD follows
 cluster:
   domain: apps.<cluster>.<base-domain>
   name: <infrastructure-name>                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
-  ingressCertificateSecret: <secret-name>      # oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}'
   rhoaiChannel: ""                             # e.g. stable-3.6; empty until OpenShift AI is wanted
   sandbox: false                               # OpenShell sandbox (Agent Sandbox operator, gateway, run_python)
   keycloak:

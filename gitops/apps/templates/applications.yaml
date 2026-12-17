@@ -41,6 +41,7 @@ spec:
   syncPolicy:
     {{- $policy := deepCopy $.Values.syncPolicy }}
     {{- with $app.syncOptions }}{{ $_ := set $policy "syncOptions" (concat $policy.syncOptions .) }}{{ end }}
+    {{- with $app.namespaceLabels }}{{ $_ := set $policy "managedNamespaceMetadata" (dict "labels" .) }}{{ end }}
     {{- toYaml $policy | nindent 4 }}
   {{- with $app.ignoreDifferences }}
   ignoreDifferences: {{- toYaml . | nindent 4 }}

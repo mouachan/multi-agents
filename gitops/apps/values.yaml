@@ -13,7 +13,6 @@ project: default
 cluster:
   domain: REPLACE_WITH_APPS_DOMAIN                 # apps.<cluster>.<base-domain>
   name: REPLACE_WITH_CLUSTER_NAME                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
-  ingressCertificateSecret: REPLACE_WITH_INGRESS_CERT_SECRET
   rhoaiChannel: ""                                 # e.g. stable-3.6; empty: OpenShift AI not installed
   sandbox: false                                   # OpenShell sandbox (run_python of the claims agent)
   keycloak:
@@ -111,7 +110,6 @@ apps:
     values:
       cluster:
         domain: '{{ .Values.cluster.domain }}'
-        ingressCertificateSecret: '{{ .Values.cluster.ingressCertificateSecret }}'
 
   multi-agents:
     enabled: false           # needs OpenShift AI configured (app rhoai)
@@ -120,6 +118,8 @@ apps:
     namespace: multi-agents
     releaseName: multi-agents
     syncOptions: [CreateNamespace=true]    # the secrets-init PreSync job runs in it
+    namespaceLabels:
+      maas.opendatahub.io/gateway-access: "true"   # its MaaS model routes attach to maas-default-gateway
     valueFiles: [values-rhoai36.yaml]
     values:
       global:

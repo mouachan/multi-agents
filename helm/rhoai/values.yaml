@@ -4,8 +4,6 @@
 # =============================================================================
 cluster:
   domain: REPLACE_WITH_APPS_DOMAIN
-  # Secret of the default ingress certificate in openshift-ingress (covers *.<apps-domain>)
-  ingressCertificateSecret: REPLACE_WITH_INGRESS_CERT_SECRET
 
 cliImage: registry.redhat.io/openshift4/ose-cli:latest
 
@@ -32,36 +30,42 @@ auth:
   adminGroups: [rhods-admins, cluster-admins]
   allowedGroups: [system:authenticated]
 
-# DataScienceCluster: the API version and the components follow the installed release
-# (3.5: v2; 3.6 GA: check `oc explain datasciencecluster --api-version=...` before switching)
+# DataScienceCluster v3 (OpenShift AI 3.6): modelregistry became aiHub, feastoperator moved to
+# data.featureStore, kserve.modelsAsService to aigateway; trainingoperator and llamastackoperator are
+# gone. Every component on except what needs a GPU node, node storage or another cluster.
 dsc:
-  apiVersion: datasciencecluster.opendatahub.io/v2
+  apiVersion: datasciencecluster.opendatahub.io/v3
   components:
+    aiHub: {managementState: Managed, instancesNamespace: rhoai-model-registries}
     aigateway:
       managementState: Managed
       modelsAsAService: {managementState: Managed}
       batchGateway: {managementState: Managed}
+      aiGrid: {managementState: Removed}           # multi-cluster inference (ACM hub)
     aipipelines:
       managementState: Managed
       argoWorkflowsControllers: {managementState: Managed}
-    dashboard: {managementState: Managed}
-    feastoperator: {managementState: Managed}
+    dashboard:                                     # no own managementState in v3
+      standard: {managementState: Managed}
+      maasPortal: {managementState: Managed}       # MaaS self-service portal
+    data:
+      featureStore: {managementState: Managed}
+      dataRegistry: {managementState: Managed}
+    databaseservice: {managementState: Removed}    # the platform PostgreSQL is chart platform-db
     kserve:
       managementState: Managed
       enableLLMInferenceServiceConsoleDashboards: true
       enableLLMInferenceServiceTLS: true
       modelCache: {managementState: Removed}       # needs node storage
-      modelsAsService: {managementState: Removed}  # moved to aigateway
+      modelExpress: {managementState: Removed}
       nim: {managementState: Managed, airGapped: false}
       rawDeploymentServiceConfig: Headless
-      wva: {managementState: Managed}
     kueue:                                         # the Red Hat build of Kueue owns the Kueue CR
       managementState: Unmanaged
       defaultClusterQueueName: default
       defaultLocalQueueName: default
     mcplifecycleoperator: {managementState: Managed}
     mlflowoperator: {managementState: Managed}
-    modelregistry: {managementState: Managed, registriesNamespace: rhoai-model-registries}
     ogx: {managementState: Managed}
     ray: {managementState: Managed}
     sparkoperator: {managementState: Managed}
@@ -70,15 +74,21 @@ dsc:
       managementState: Managed
       eval: {lmeval: {permitCodeExecution: allow, permitOnline: allow}}
       mcpGuardrailsMode: false
-    workbenches: {managementState: Managed, workbenchNamespace: rhods-notebooks}
+    workbenches:
+      managementState: Managed
+      workbenchNamespace: rhods-notebooks
+      workbenchesV2: {managementState: Managed}
 
-# MaaS gateway: maas-api needs an external hostname on the listener and a LoadBalancer Service
+# MaaS gateway (MaaS 3.6 setup-gateway.sh, INGRESS_MODE=ocproute): ClusterIP Service with a
+# service-CA certificate, exposed by the OpenShift Route maas-gateway-route (reencrypt) on
+# maas.<apps-domain> through the cluster router — no cloud load balancer of its own. Routes attach
+# from namespaces labelled maas.opendatahub.io/gateway-access=true (the MaaS controller labels its
+# own; the GitOps app labels the demo's).
 maasGateway:
   enabled: true
   hostnamePrefix: maas
-  # AWS Classic ELB: cross-zone balancing, so a zone without a gateway pod still answers
-  serviceAnnotations:
-    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+  gatewayClassName: openshift-default
+  accessLabel: maas.opendatahub.io/gateway-access
 
 # Authorino <-> maas-api over TLS (service CA)
 authorinoTls:
@@ -98,7 +108,8 @@ modelRegistry:
   name: model-registry
 
 # OdhDashboardConfig spec.dashboardConfig: every feature on except ModelMesh. Flags removed from a
-# release are rejected by its API: check them against the installed CRD.
+# release are rejected by its API (3.6: connectionTest removed; externalModels, mlflow,
+# maasAuthPolicies, disable*Profiles, disableFineTuning frozen): check them against the CRD.
 dashboard:
   enabled: true
   config:
@@ -109,10 +120,8 @@ dashboard:
     aiAssetCustomEndpoints: true
     automl: true
     autorag: true
-    connectionTest: true
     deploymentWizardYAMLViewer: true
     enablement: true
-    externalModels: true
     externalVectorStores: true
     featureStoreAdmin: true
     genAiStudio: true
@@ -128,3 +137,16 @@ dashboard:
     observabilityDashboard: true
     projectRBAC: true
     promptManagement: true
+    # new in 3.6
+    dataConnectHub: true
+    dataRegistry: true
+    genAiAgentDeployment: true
+    genAiAudioUpload: true
+    genAiImageUpload: true
+    genAiMcpRegistryServers: true
+    hardwareProfileDRA: true
+    inferencePriorityField: true
+    modelCapabilities: true
+    nimWizard: true
+    skillRegistry: true
+    workbenchesV2: true
