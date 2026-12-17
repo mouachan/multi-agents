@@ -1,4 +1,70 @@
 {{- /*
+Environment of a domain agent (a list of name/value), in its pod and in its OpenShell sandbox
+(.openshell: loopback listener, the sandbox's service URL as public URL, no SPIFFE socket;
+templates/openshell/reconciler.yaml turns the list into the sandbox's environment and adds what only
+a sandbox needs). dict: root, name, agent, app, sandbox, openshell
+*/}}
+{{- define "multi-agents.agent.env" -}}
+{{- $root := .root }}{{- $name := .name }}{{- $agent := .agent }}{{- $app := .app }}
+{{- $ns := include "multi-agents.namespace" $root -}}
+- name: AGENT_ID
+  value: {{ $name | quote }}
+- name: AGENT_PORT
+  value: "8090"
+{{- if .openshell }}
+- {name: AGENT_HOST, value: 127.0.0.1}
+{{- end }}
+- name: AGENT_PUBLIC_URL
+  value: {{ include "multi-agents.agent.url" (dict "root" $root "name" $name) | quote }}
+- name: OGX_ENDPOINT
+  value: {{ include "multi-agents.ogx.endpoint" $root | quote }}
+- name: OGX_DEFAULT_MODEL
+  value: {{ include "multi-agents.ogx.chatModel" ($agent.model | default $root.Values.models.reasoning) | quote }}
+{{- with $root.Values.models.processing }}
+- name: OGX_PROCESS_MODEL
+  value: {{ include "multi-agents.ogx.chatModel" . | quote }}
+{{- end }}
+- name: OGX_MAX_TOKENS
+  value: {{ $root.Values.agents.maxTokens | quote }}
+- name: OGX_TIMEOUT
+  value: {{ $root.Values.agents.timeout | quote }}
+{{- include "multi-agents.mcp.agentEnv" $root | nindent 0 }}
+{{- if $root.Values.guardrails.enabled }}
+- name: GUARDRAILS_ENDPOINT
+  value: {{ include "multi-agents.guardrails.endpoint" $root | quote }}
+- name: GUARDRAILS_CONFIG_ID
+  value: {{ $root.Values.guardrails.configId | quote }}
+{{- if $root.Values.guardrails.injection.enabled }}
+- name: GUARDRAILS_INPUT_PRECHECK_CONFIG_IDS
+  value: {{ $root.Values.guardrails.injection.configId | quote }}
+{{- end }}
+- name: GUARDRAILS_FAIL_OPEN
+  value: {{ $root.Values.guardrails.failOpen | quote }}
+- name: GUARDRAILS_MODEL
+  value: {{ $root.Values.models.guardrails | quote }}
+{{- end }}
+{{- if $root.Values.mlflow.enabled }}
+{{- /* same experiment as the backend: the agent spans join the backend traces (traceparent) */}}
+{{- include "multi-agents.mlflow.env" (dict "root" $root "experiment" $root.Values.mlflow.experimentName) | nindent 0 }}
+{{- end }}
+{{- if $root.Values.spiffe.enabled }}
+{{- if not .openshell }}
+{{- include "multi-agents.spiffe.env" $root | nindent 0 }}
+{{- end }}
+- name: SPIFFE_ALLOWED_IDS
+  value: {{ printf "/ns/%s/sa/backend" $ns | quote }}
+{{- end }}
+- name: PROMPTS_DIR
+  value: /opt/app-root/prompts
+{{- if or .sandbox .openshell }}
+- {name: HOME, value: /tmp}
+- {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+{{- end }}
+- name: LOG_LEVEL
+  value: {{ $agent.logLevel | default "INFO" | quote }}
+{{- end }}
+
+{{- /*
 Pod template of a domain agent (metadata + spec), shared by its Deployment and its Agent Sandbox.
 dict: root, name (claims|tenders|postal), agent (values), app (<name>-agent), sandbox (bool)
 */}}
@@ -29,56 +95,7 @@ spec:
       name: http
       protocol: TCP
     env:
-    - name: AGENT_ID
-      value: {{ $name | quote }}
-    - name: AGENT_PORT
-      value: "8090"
-    - name: AGENT_PUBLIC_URL
-      value: {{ printf "http://%s.%s.svc.cluster.local:8090" $app $ns | quote }}
-    - name: OGX_ENDPOINT
-      value: {{ include "multi-agents.ogx.endpoint" $root | quote }}
-    - name: OGX_DEFAULT_MODEL
-      value: {{ include "multi-agents.ogx.chatModel" ($agent.model | default $root.Values.models.reasoning) | quote }}
-    {{- with $root.Values.models.processing }}
-    - name: OGX_PROCESS_MODEL
-      value: {{ include "multi-agents.ogx.chatModel" . | quote }}
-    {{- end }}
-    - name: OGX_MAX_TOKENS
-      value: {{ $root.Values.agents.maxTokens | quote }}
-    - name: OGX_TIMEOUT
-      value: {{ $root.Values.agents.timeout | quote }}
-    {{- include "multi-agents.mcp.agentEnv" $root | nindent 4 }}
-    {{- if $root.Values.guardrails.enabled }}
-    - name: GUARDRAILS_ENDPOINT
-      value: {{ include "multi-agents.guardrails.endpoint" $root | quote }}
-    - name: GUARDRAILS_CONFIG_ID
-      value: {{ $root.Values.guardrails.configId | quote }}
-    {{- if $root.Values.guardrails.injection.enabled }}
-    - name: GUARDRAILS_INPUT_PRECHECK_CONFIG_IDS
-      value: {{ $root.Values.guardrails.injection.configId | quote }}
-    {{- end }}
-    - name: GUARDRAILS_FAIL_OPEN
-      value: {{ $root.Values.guardrails.failOpen | quote }}
-    - name: GUARDRAILS_MODEL
-      value: {{ $root.Values.models.guardrails | quote }}
-    {{- end }}
-    {{- if $root.Values.mlflow.enabled }}
-    {{- /* same experiment as the backend: the agent spans join the backend traces (traceparent) */}}
-    {{- include "multi-agents.mlflow.env" (dict "root" $root "experiment" $root.Values.mlflow.experimentName) | nindent 4 }}
-    {{- end }}
-    {{- if $root.Values.spiffe.enabled }}
-    {{- include "multi-agents.spiffe.env" $root | nindent 4 }}
-    - name: SPIFFE_ALLOWED_IDS
-      value: {{ printf "/ns/%s/sa/backend" $ns | quote }}
-    {{- end }}
-    - name: PROMPTS_DIR
-      value: /opt/app-root/prompts
-    {{- if .sandbox }}
-    - {name: HOME, value: /tmp}
-    - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-    {{- end }}
-    - name: LOG_LEVEL
-      value: {{ $agent.logLevel | default "INFO" | quote }}
+    {{- include "multi-agents.agent.env" . | nindent 4 }}
     {{- if .sandbox }}
     securityContext:
       allowPrivilegeEscalation: false

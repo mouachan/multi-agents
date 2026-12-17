@@ -105,7 +105,7 @@ Authentication is disabled in this deployment: the tools are not filtered per us
 {{ range .agent.skills }}`{{ . }}` {{ end }}
 
 ## How it works
-- **Protocol:** A2A (a2a-sdk), JSON-RPC with SSE streaming on port 8090 — agent card `http://{{ .name }}-agent.{{ $ns }}.svc.cluster.local:8090/.well-known/agent-card.json`
+- **Protocol:** A2A (a2a-sdk), JSON-RPC with SSE streaming on port 8090 — agent card `{{ include "multi-agents.agent.url" (dict "root" .root "name" .name) }}/.well-known/agent-card.json`
 - **Model:** `{{ $model }}` through Models-as-a-Service, with the OGX Responses API; prompts versioned in MLflow
 - **Traceability:** each chat turn is one MLflow trace (orchestrator → A2A → agent → LLM and tool spans), also stored with the conversation
 {{- with index $root.Values.auth.agentTools .name }}

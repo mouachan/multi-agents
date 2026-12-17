@@ -1,0 +1,248 @@
+{{- if .Values.openshell.reconciler.enabled }}
+{{- /*
+OpenShell reconciler (files/openshell/reconcile.py, Technology Preview; openshell/README.md): a Helm
+post-install/post-upgrade hook (Argo CD PostSync) and a CronJob, with the automation client of
+helm/identity (Secret openshell-automation-client: gateway CA, client credentials, members' subjects).
+Desired state in ConfigMap openshell-reconciler (desired.json):
+  - members: the Keycloak service clients of openshell.reconciler.members in their workspace;
+  - with agents.runtime=openshell, one sandbox per agent in workspace agents.openshell.workspace: the
+    agent image and command, its environment (the pod's, plus what a sandbox needs: the service CA,
+    the token of its ServiceAccount for MLflow, SPIFFE through the SPIRE OIDC keys), its policy
+    (openshell/policies/<agent>-policy.yaml), its port exposed through the gateway (bearer
+    passthrough), and NetworkPolicies letting the sandbox supervisors (which carry the agents' egress,
+    namespace of the gateway) reach OGX and NeMo here. MLflow and SPIRE admit every namespace.
+The pods only mount Secrets and ConfigMaps: their ServiceAccount has no Kubernetes API access.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $os := .Values.openshell }}
+{{- $agentsOs := .Values.agents.openshell }}
+{{- $openshellAgents := and .Values.agents.enabled (eq .Values.agents.runtime "openshell") }}
+{{- $domain := include "multi-agents.clusterDomain" . }}
+{{- $name := "openshell-reconciler" }}
+{{- $issuer := $os.oidcIssuer | default .Values.mcp.sandbox.env.OPENSHELL_OIDC_ISSUER }}
+{{- $selector := "app=multi-agents,managed-by=openshell-reconciler" }}
+{{- $desired := dict "workspaces" list "members" list "sandboxes" list "prune" (list (dict "workspace" $agentsOs.workspace "selector" $selector)) }}
+{{- range $os.reconciler.members }}
+{{- $_ := set $desired "members" (append $desired.members (dict "name" .name "workspace" .workspace "role" (.role | default "user") "subjectFile" (printf "/etc/openshell/client/subject-%s" .name))) }}
+{{- end }}
+{{- $policies := dict }}
+{{- $tokens := list }}
+{{- if $openshellAgents }}
+{{- $_ := set $desired "workspaces" (list $agentsOs.workspace) }}
+{{- /* endpoints of the policies: exact FQDNs (no DNS search domain in a sandbox) */}}
+{{- $ogx := include "multi-agents.openshell.endpoint" (include "multi-agents.ogx.endpoint" .) | fromJson }}
+{{- $ctx := dict "Template" $.Template "serviceNetwork" $agentsOs.serviceNetwork "ogx" $ogx }}
+{{- if .Values.guardrails.enabled }}
+{{- $_ := set $ctx "guardrails" (include "multi-agents.openshell.endpoint" (include "multi-agents.guardrails.endpoint" .) | fromJson) }}
+{{- end }}
+{{- $mlflow := dict }}
+{{- if .Values.mlflow.enabled }}
+{{- $mlflow = include "multi-agents.openshell.endpoint" .Values.mlflow.trackingUri | fromJson }}
+{{- $_ := set $ctx "mlflow" $mlflow }}
+{{- end }}
+{{- if .Values.spiffe.enabled }}
+{{- $_ := set $ctx "jwks" (include "multi-agents.openshell.endpoint" $agentsOs.spiffe.jwksUrl | fromJson) }}
+{{- end }}
+{{- range $agentName := list "claims" "tenders" "postal" }}
+{{- $agent := index $.Values.agents $agentName }}
+{{- if $agent.enabled }}
+{{- $app := printf "%s-agent" $agentName }}
+{{- $policyFile := printf "%s-policy.yaml" $app }}
+{{- $_ := set $policies $policyFile (tpl ($.Files.Get (printf "files/openshell/%s" $policyFile)) $ctx) }}
+{{- $env := dict }}
+{{- range (include "multi-agents.agent.env" (dict "root" $ "name" $agentName "agent" $agent "app" $app "openshell" true) | fromYamlArray) }}
+{{- $_ := set $env .name (toString .value) }}
+{{- end }}
+{{- $_ := set $env "PYTHONPATH" "/opt/app-root/src" }}
+{{- $_ := set $env "PYTHONUNBUFFERED" "1" }}
+{{- $envFiles := dict "SERVICE_CA_B64" (dict "path" "/etc/openshell/service-ca/service-ca.crt" "base64" true) }}
+{{- if $.Values.mlflow.enabled }}
+{{- $_ := set $env "MLFLOW_TRACKING_URI" $mlflow.url }}
+{{- $_ := set $env "MLFLOW_DISABLE_TELEMETRY" "true" }}
+{{- $_ := set $envFiles "MLFLOW_TRACKING_TOKEN" (dict "path" (printf "/etc/openshell/agents/%s/token" $app)) }}
+{{- $tokens = append $tokens $app }}
+{{- end }}
+{{- if $.Values.spiffe.enabled }}
+{{- $_ := set $env "SPIFFE_JWKS_URL" $agentsOs.spiffe.jwksUrl }}
+{{- $_ := set $env "SPIFFE_ISSUER" ($agentsOs.spiffe.issuer | default (printf "https://spire-oidc.%s" $domain)) }}
+{{- $_ := set $env "SPIFFE_TRUST_DOMAIN" ($agentsOs.spiffe.trustDomain | default $domain) }}
+{{- end }}
+{{- $sbx := dict "workspace" $agentsOs.workspace "name" $app
+      "image" (include "multi-agents.image" (dict "root" $ "image" $agent.image))
+      "command" (list "/opt/app-root/bin/python" "/opt/app-root/src/agent.py")
+      "env" $env "envFiles" $envFiles
+      "policyFile" (printf "/etc/openshell/desired/%s" $policyFile)
+      "port" 8090 "restartPolicy" $agentsOs.restartPolicy
+      "labels" (dict "app" "multi-agents" "managed-by" "openshell-reconciler" "agent" $agentName)
+      "resources" $agent.resources
+      "serviceDomain" $os.gateway.serviceDomain }}
+{{- $_ := set $desired "sandboxes" (append $desired.sandboxes $sbx) }}
+{{- end }}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: openshell-reconciler
+data:
+  reconcile.py: |
+    {{- .Files.Get "files/openshell/reconcile.py" | nindent 4 }}
+  desired.json: |
+    {{- $desired | toPrettyJson | nindent 4 }}
+  {{- range $file, $text := $policies }}
+  {{ $file }}: |
+    {{- $text | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: openshell-reconciler
+automountServiceAccountToken: false
+{{- if $openshellAgents }}
+---
+# The OpenShift service CA (injected), handed to the sandboxes (MLflow and SPIRE OIDC certificates)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openshell-agents-service-ca
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: openshell-reconciler
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+{{- range $target := list (list "ogx" (dict "app" "ogx" "app.kubernetes.io/instance" .Values.ogx.name) 8321) (list .Values.guardrails.name (dict "app" .Values.guardrails.name) 8000) }}
+{{- if or (eq (index $target 0) "ogx") $.Values.guardrails.enabled }}
+---
+# The agents' sandboxes reach {{ index $target 0 }} through their supervisors (namespace of the gateway);
+# NetworkPolicies add up: the policies of this namespace stay as they are
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openshell-agents-to-{{ index $target 0 }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+    component: openshell-reconciler
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml (index $target 1) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: {{ $os.gateway.namespace }}}
+      podSelector:
+        matchLabels: {openshell.ai/boundary-role: supervisor}
+    ports: [{port: {{ index $target 2 }}, protocol: TCP}]
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $pod := dict "root" $ "name" $name "issuer" $issuer "tokens" $tokens "openshellAgents" $openshellAgents }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: openshell-reconciler
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    {{- include "multi-agents.openshell.reconcilerPod" $pod | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: openshell-reconciler
+spec:
+  schedule: {{ $os.reconciler.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1200
+      template:
+        {{- include "multi-agents.openshell.reconcilerPod" $pod | nindent 8 }}
+{{- end }}
+
+{{- define "multi-agents.openshell.reconcilerPod" -}}
+{{- $root := .root }}{{- $os := $root.Values.openshell }}
+metadata:
+  labels:
+    app: {{ .name }}
+spec:
+  restartPolicy: Never
+  serviceAccountName: {{ .name }}
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: reconcile
+    # the OpenShell Python SDK of sandbox-server (openshell==0.1.3, the gateway's version)
+    image: {{ include "multi-agents.image" (dict "root" $root "image" $root.Values.mcp.sandbox.image) }}
+    imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+    command: [python, /etc/openshell/desired/reconcile.py]
+    env:
+    - {name: HOME, value: /tmp}
+    - {name: OPENSHELL_ENDPOINT, value: {{ $os.gateway.endpoint | quote }}}
+    - {name: OPENSHELL_OIDC_ISSUER, value: {{ .issuer | quote }}}
+    - {name: OPENSHELL_SERVICE_GATEWAY, value: {{ printf "%s:%v" $os.gateway.serviceHost $os.gateway.servicePort | quote }}}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    resources:
+      {{- toYaml $os.reconciler.resources | nindent 6 }}
+    volumeMounts:
+    - {name: client, mountPath: /etc/openshell/client, readOnly: true}
+    - {name: desired, mountPath: /etc/openshell/desired, readOnly: true}
+    - {name: tmp, mountPath: /tmp}
+    {{- if .openshellAgents }}
+    - {name: service-ca, mountPath: /etc/openshell/service-ca, readOnly: true}
+    {{- range .tokens }}
+    - {name: {{ . }}-token, mountPath: /etc/openshell/agents/{{ . }}, readOnly: true}
+    {{- end }}
+    {{- end }}
+  volumes:
+  - name: client
+    secret: {secretName: openshell-automation-client}
+  - name: desired
+    configMap: {name: openshell-reconciler}
+  - name: tmp
+    emptyDir: {sizeLimit: 64Mi}
+  {{- if .openshellAgents }}
+  - name: service-ca
+    configMap: {name: openshell-agents-service-ca, items: [{key: service-ca.crt, path: service-ca.crt}]}
+  {{- range .tokens }}
+  - name: {{ . }}-token
+    secret: {secretName: {{ . }}-token, items: [{key: token, path: token}]}
+  {{- end }}
+  {{- end }}
+{{- end }}

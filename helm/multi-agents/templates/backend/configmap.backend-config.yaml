@@ -29,8 +29,14 @@ data:
 {{- if .Values.agents.enabled }}
 {{- range $name := list "claims" "tenders" "postal" }}
 {{- if (index $.Values.agents $name).enabled }}
-  {{ upper $name }}_AGENT_A2A_URL: "http://{{ $name }}-agent.{{ $ns }}.svc.cluster.local:8090"
+  {{ upper $name }}_AGENT_A2A_URL: {{ include "multi-agents.agent.url" (dict "root" $ "name" $name) | quote }}
 {{- end }}
+{{- end }}
+{{- if eq .Values.agents.runtime "openshell" }}
+  # agents in OpenShell sandboxes: their service URLs go to the gateway Service (app/services/openshell_services.py)
+  OPENSHELL_SERVICE_GATEWAY: {{ printf "%s:%v" .Values.openshell.gateway.serviceHost .Values.openshell.gateway.servicePort | quote }}
+  OPENSHELL_SERVICE_DOMAIN: {{ .Values.openshell.gateway.serviceDomain | quote }}
+  OPENSHELL_SERVICE_CA_FILE: /etc/openshell/gateway/ca.crt
 {{- end }}
 {{- end }}
 

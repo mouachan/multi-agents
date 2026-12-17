@@ -902,11 +902,30 @@ agents:
   maxTokens: 4096
   timeout: 300
   # deployment | sandbox (Agent Sandbox, the OpenShift AI 3.6 agent deployment: templates/agents)
+  # | openshell (each agent in an OpenShell sandbox with its own policy, created and kept by the
+  # reconciler of templates/openshell: needs openshell.reconciler.enabled; Technology Preview,
+  # openshell/README.md)
   runtime: deployment
   framework: a2a-sdk + OGX Responses
   sandbox:
     dashboardNamespace: redhat-ods-applications   # agent-ops reads the A2A card
     mlflowNamespace: redhat-ods-applications
+  # runtime=openshell: sandbox <name>-agent in this OpenShell workspace, policy
+  # openshell/policies/<name>-agent-policy.yaml (files/openshell), service URL
+  # https://<workspace>--<name>-agent.<openshell.gateway.serviceDomain>:<servicePort>
+  openshell:
+    workspace: agents
+    restartPolicy: always          # always | on-failure | never: the gateway restarts the agent process
+    # allowed_ips of the policies' endpoints: the cluster service network, where the Services the
+    # agents call resolve (oc get network.config cluster -o jsonpath='{.spec.serviceNetwork}')
+    serviceNetwork: [172.30.0.0/16]
+    # The supervisor keeps the SPIFFE socket: the backend's JWT-SVIDs are checked against the keys of
+    # the SPIRE OIDC discovery provider (in-cluster Service of ZTWIM). Empty issuer / trust domain:
+    # https://spire-oidc.<cluster domain> / <cluster domain> (helm/cluster-config)
+    spiffe:
+      jwksUrl: https://spire-spiffe-oidc-discovery-provider.zero-trust-workload-identity-manager.svc.cluster.local/keys
+      issuer: ""
+      trustDomain: ""
 
   claims:
     enabled: true
@@ -968,6 +987,39 @@ agents:
 # Backend -> agents A2A calls carry a JWT-SVID (audience a2a:<agent>) validated by
 # each agent against the local SPIRE agent. Requires the ZTWIM operator (CSI driver
 # csi.spiffe.io) installed outside openshift-* namespaces.
+# =============================================================================
+# OpenShell automation (OpenShift AI 3.6, Technology Preview; openshell/README.md)
+# =============================================================================
+openshell:
+  gateway:
+    namespace: openshell
+    endpoint: openshell.openshell.svc:8080                  # gRPC API (reconciler)
+    # service forwarding: the sandboxes' service URLs, under the domain the gateway prints (its
+    # certificate covers *.openshell.localhost), reached at this Service in the cluster
+    serviceHost: openshell.openshell.svc.cluster.local
+    servicePort: 8080
+    serviceDomain: openshell.localhost
+  # Keycloak realm issuer of the gateway's OIDC; empty: mcp.sandbox.env.OPENSHELL_OIDC_ISSUER
+  oidcIssuer: ""
+  # Reconciler: a Helm post-install/post-upgrade hook (Argo CD PostSync) and a CronJob, as the
+  # automation client of helm/identity (openshell.automationClient: realm role openshell-admin).
+  # It adds the workspace members below, and with agents.runtime=openshell creates, updates (network
+  # rules live, the rest by recreation), restarts and prunes the agents' sandboxes.
+  # With global.gitops the PreSync hook copies its credentials and the gateway CA (Secret
+  # openshell-automation-client); without it, create that Secret by hand (openshell/README.md).
+  reconciler:
+    enabled: false
+    schedule: "*/5 * * * *"
+    oidcClient:
+      namespace: keycloak
+      secret: openshell-automation-client      # helm/identity openshell.automationClient
+    # Keycloak service clients made members of a workspace: subject read from their identity Secret
+    members:
+      - {name: sandbox-server, workspace: default, secret: openshell-sandbox-server-client, role: user}
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+
 spiffe:
   enabled: false
   csiDriver: csi.spiffe.io

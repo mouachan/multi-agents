@@ -1,0 +1,74 @@
+# OpenShell policy of the postal agent's sandbox (agents.runtime=openshell; openshell/README.md).
+# A Helm template (tpl, values of helm/multi-agents: hosts of the release, service network), applied
+# by the OpenShell reconciler: the network rules change live on the running sandbox, the filesystem,
+# Landlock and process rules at its creation (the reconciler recreates it when they change).
+#
+# - Network, deny by default. The agent calls OGX (Responses API; the model and the MCP tools are
+#   called by OGX, not by the agent), NeMo Guardrails (/v1/checks), MLflow (prompts, traces) and the
+#   SPIRE OIDC discovery keys (to check the backend's JWT-SVID). OpenShell answers DNS for these exact
+#   names only (no search domain: FQDNs), and the addresses must be in the service network
+#   (allowed_ips). OGX and NeMo are plain HTTP, inspected (method and path enforced); MLflow and SPIRE
+#   are HTTPS with the cluster service CA, relayed without inspection (tls: skip: the supervisor's
+#   proxy does not trust the service CA; the agent verifies it).
+# - Filesystem (Landlock, hard requirement): the system and the image's Python environment
+#   (/opt/app-root: virtualenv, code, prompt files) read-only; /sandbox and /tmp writable.
+# - Process: the unprivileged sandbox user.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only: [/usr, /lib, /lib64, /etc, /proc, /dev/urandom, /opt/app-root]
+  read_write: [/sandbox, /tmp, /dev/null]
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+
+network_policies:
+  ogx:
+    endpoints:
+      - host: {{ .ogx.host }}
+        port: {{ .ogx.port }}
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: POST, path: /v1/responses}
+        allowed_ips: {{ .serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- with .guardrails }}
+  guardrails:
+    endpoints:
+      - host: {{ .host }}
+        port: {{ .port }}
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: POST, path: /v1/checks}
+        allowed_ips: {{ $.serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- end }}
+{{- with .mlflow }}
+  mlflow:
+    endpoints:
+      - host: {{ .host }}
+        port: {{ .port }}
+        tls: skip
+        allowed_ips: {{ $.serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- end }}
+{{- with .jwks }}
+  spire_oidc:
+    endpoints:
+      - host: {{ .host }}
+        port: {{ .port }}
+        tls: skip
+        allowed_ips: {{ $.serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- end }}

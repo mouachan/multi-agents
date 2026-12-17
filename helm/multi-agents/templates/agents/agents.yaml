@@ -8,10 +8,14 @@ agent-prompts ConfigMap mounted as fallback. agents.runtime:
               openshell.ai/managed-by=openshell and reads their A2A card), hardened pod and a
               deny-by-default NetworkPolicy. Its controller creates the headless Service <name>,
               so the agent URL does not change.
+  openshell   an OpenShell sandbox per agent, created by the reconciler (templates/openshell): here
+              only the ServiceAccount (MLflow RBAC) and a token Secret for it, the sandbox having no
+              ServiceAccount volume.
 */}}
 {{- if .Values.agents.enabled }}
 {{- $ns := include "multi-agents.namespace" . }}
 {{- $sandbox := eq .Values.agents.runtime "sandbox" }}
+{{- $openshell := eq .Values.agents.runtime "openshell" }}
 {{- range $name := list "claims" "tenders" "postal" }}
 {{- $agent := index $.Values.agents $name }}
 {{- if $agent.enabled }}
@@ -27,7 +31,24 @@ metadata:
     {{- include "multi-agents.labels" $ | nindent 4 }}
     app: {{ $app }}
     component: a2a-agent
-{{- if not $sandbox }}
+{{- if $openshell }}
+{{- if $.Values.mlflow.enabled }}
+---
+# Token of the ServiceAccount for MLflow (RBAC of templates/mlflow/rbac.yaml), passed by the
+# reconciler to the agent's sandbox (MLFLOW_TRACKING_TOKEN); delete it to rotate the token
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: {{ $app }}-token
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+    app: {{ $app }}
+  annotations:
+    kubernetes.io/service-account.name: {{ $app }}
+{{- end }}
+{{- else if not $sandbox }}
 ---
 apiVersion: v1
 kind: Service

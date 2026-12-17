@@ -61,6 +61,12 @@ spec:
             - mountPath: /app/seed
               name: seed
               readOnly: true
+            {{- if and .Values.agents.enabled (eq .Values.agents.runtime "openshell") }}
+            # CA of the OpenShell gateway, for the agents' service URLs (ConfigMap of templates/openshell/client-job.yaml)
+            - mountPath: /etc/openshell/gateway
+              name: openshell-gateway-ca
+              readOnly: true
+            {{- end }}
             {{- include "multi-agents.spiffe.volumeMount" . | nindent 12 }}
       volumes:
         - name: prompts
@@ -75,6 +81,11 @@ spec:
                 path: seed.sql
               - key: precedent_decisions.json
                 path: precedent_decisions.json
+        {{- if and .Values.agents.enabled (eq .Values.agents.runtime "openshell") }}
+        - name: openshell-gateway-ca
+          configMap:
+            name: openshell-gateway-ca
+        {{- end }}
         {{- include "multi-agents.spiffe.volume" . | nindent 8 }}
 ---
 apiVersion: v1

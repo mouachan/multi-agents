@@ -95,6 +95,33 @@ templates/_validate.tpl stops the install then.
 {{- end }}
 
 {{/*
+A2A URL of a domain agent (dict: root, name = claims|tenders|postal): its Service in the namespace, or
+with agents.runtime=openshell the service URL of its OpenShell sandbox, as the gateway prints it
+(https://<workspace>--<name>-agent.<serviceDomain>:<servicePort>, templates/openshell/reconciler.yaml)
+*/}}
+{{- define "multi-agents.agent.url" -}}
+{{- $v := .root.Values -}}
+{{- if eq $v.agents.runtime "openshell" -}}
+https://{{ $v.agents.openshell.workspace }}--{{ .name }}-agent.{{ $v.openshell.gateway.serviceDomain }}:{{ $v.openshell.gateway.servicePort }}
+{{- else -}}
+http://{{ .name }}-agent.{{ include "multi-agents.namespace" .root }}.svc.cluster.local:8090
+{{- end -}}
+{{- end }}
+
+{{/*
+An in-cluster endpoint for an OpenShell policy (JSON {host, port, url}): a sandbox resolves exact names
+only (no DNS search domain), so a "<svc>.<ns>.svc" host gets ".cluster.local"
+*/}}
+{{- define "multi-agents.openshell.endpoint" -}}
+{{- $u := urlParse . -}}
+{{- $host := regexReplaceAll ":[0-9]+$" $u.host "" -}}
+{{- if hasSuffix ".svc" $host }}{{ $host = printf "%s.cluster.local" $host }}{{ end -}}
+{{- $port := ternary "443" "80" (eq $u.scheme "https") -}}
+{{- if regexMatch ":[0-9]+$" $u.host }}{{ $port = regexFind "[0-9]+$" $u.host }}{{ end -}}
+{{- dict "host" $host "port" (atoi $port) "url" (printf "%s://%s:%s%s" $u.scheme $host $port $u.path) | toJson -}}
+{{- end }}
+
+{{/*
 Namespace of the resources: global.namespace, or the release namespace (helm -n) when empty
 */}}
 {{- define "multi-agents.namespace" -}}

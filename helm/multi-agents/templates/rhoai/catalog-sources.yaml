@@ -62,7 +62,7 @@ redHatSupported, partnerSupported and communitySupported.
 {{- range $name, $a := $cat.agents }}
 {{- $img := index $.Values.agents $name "image" }}
 {{- $logo := $.Files.Get (printf "files/branding/agents/%s.svg" $name) | default $appLogo }}
-{{- $card := printf "http://%s-agent.%s.svc.cluster.local:8090/.well-known/agent-card.json" $name $ns }}
+{{- $card := printf "%s/.well-known/agent-card.json" (include "multi-agents.agent.url" (dict "root" $ "name" $name)) }}
 {{- $readme := printf "%s\n\n%s\n" ($.Files.Get (printf "files/catalog/agents/%s.md" $name) | trim)
       (include "multi-agents.catalog.agentReadme" (dict "root" $ "name" $name "agent" $a "tools" $toolServer)) }}
 {{- $entry := dict

@@ -39,6 +39,15 @@ helm lint only logs these failures.
 {{- if and $sandbox.enabled (not (or $sandbox.env.OPENSHELL_OIDC_ISSUER $sandbox.env.OPENSHELL_BEARER_TOKEN $sandbox.env.OPENSHELL_TLS_DIR)) -}}
 {{- $errors = append $errors "mcp.sandbox.env.OPENSHELL_OIDC_ISSUER: the Keycloak realm issuer of the OpenShell gateway (https://<keycloak>/realms/<realm>); without it run_python has no identity" -}}
 {{- end -}}
+{{- if not (has $v.agents.runtime (list "deployment" "sandbox" "openshell")) -}}
+{{- $errors = append $errors (printf "agents.runtime %q: deployment, sandbox or openshell" $v.agents.runtime) -}}
+{{- end -}}
+{{- if and $v.agents.enabled (eq $v.agents.runtime "openshell") (not $v.openshell.reconciler.enabled) -}}
+{{- $errors = append $errors "agents.runtime=openshell requires openshell.reconciler.enabled: the reconciler creates the agents' sandboxes" -}}
+{{- end -}}
+{{- if and $v.openshell.reconciler.enabled (not ($v.openshell.oidcIssuer | default $sandbox.env.OPENSHELL_OIDC_ISSUER)) -}}
+{{- $errors = append $errors "openshell.reconciler.enabled: set openshell.oidcIssuer (or mcp.sandbox.env.OPENSHELL_OIDC_ISSUER), the Keycloak realm issuer of the OpenShell gateway" -}}
+{{- end -}}
 {{- $registry := $v.mcpGateway.external.registry -}}
 {{- if and $registry.enabled (not $v.mcpGateway.external.enabled) -}}
 {{- $errors = append $errors "mcpGateway.external.registry.enabled requires mcpGateway.external.enabled: its only entry is the external gateway" -}}
