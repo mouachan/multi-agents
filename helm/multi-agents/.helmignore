@@ -21,3 +21,6 @@
 .idea/
 *.tmproj
 .vscode/
+# Tests of the chart's scripts (pytest, run in a container)
+tests/
+__pycache__/

@@ -67,6 +67,12 @@ mlflow:
   enabled: true
   prompts:
     promoteOnSync: true
+  # 3.6 Technology Previews (job mlflow-registry-sync): the agents' skills from git (set
+  # skills.git.url, or rhoaiCatalog.repository.url; Argo CD passes its repoURL) and the MCP Gateway
+  skills:
+    enabled: true
+  mcpRegistry:
+    enabled: true
 
 spiffe:
   enabled: true

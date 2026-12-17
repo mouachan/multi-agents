@@ -1,0 +1,189 @@
+{{- $skills := and .Values.mlflow.enabled .Values.mlflow.skills.enabled }}
+{{- $mcp := and .Values.mlflow.enabled .Values.mlflow.mcpRegistry.enabled .Values.mcpGateway.enabled }}
+{{- if or $skills $mcp }}
+{{- /*
+OpenShift AI 3.6 MLflow registries (Technology Preview), synced after every sync / upgrade by the job
+mlflow-registry-sync (files/mlflow/registry_sync.py, standard library, mounted from this ConfigMap):
+  - Skill Registry: skills/<name>/SKILL.md of the repository (files/skills links to it), registered
+    as git sources (url, ref, subpath, digest of the files) with the documented bulk registration;
+  - MCP Registry: the MCP Gateway (agent URL) with its tools, one access endpoint, alias.
+The ConfigMap carries the files themselves: the job computes the digest the registry records, and
+consumers verify it when they pull the skill from git.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $name := "mlflow-registry-sync" }}
+{{- $skillFiles := dict }}
+{{- if $skills }}
+{{- range $path, $_ := .Files.Glob "files/skills/**" }}
+{{- $rel := trimPrefix "files/skills/" $path }}
+{{- /* ConfigMap keys cannot hold "/": the volume items map them back to the tree */}}
+{{- $_ := set $skillFiles (replace "/" "__" $rel) $rel }}
+{{- end }}
+{{- end }}
+{{- $server := dict }}
+{{- if $mcp }}
+{{- $catalogTools := .Files.Get "files/catalog/mcp-tools.yaml" | fromYaml }}
+{{- $tools := dict }}
+{{- $titles := list }}
+{{- $count := 0 }}
+{{- range $n := splitList " " (include "multi-agents.mcp.serverKeys" .) }}
+{{- $reg := index $.Values.mcpGateway.registrations $n | default dict }}
+{{- if and (index $.Values.mcp $n).enabled $reg.enabled }}
+{{- /* the gateway exposes the tools under <prefix><name> */}}
+{{- $list := list }}
+{{- range $t := index $catalogTools $n | default list }}
+{{- $list = append $list (merge (dict "name" (printf "%s%s" ($reg.prefix | default "") $t.name)) $t) }}
+{{- end }}
+{{- $_ := set $tools $n $list }}
+{{- $titles = append $titles ((index $.Values.rhoaiCatalog.mcpServers $n | default dict).displayName | default $n) }}
+{{- $count = add $count (len $list) }}
+{{- end }}
+{{- end }}
+{{- $server = dict
+      "name" .Values.mlflow.mcpRegistry.name
+      "title" .Values.mlflow.mcpRegistry.title
+      "description" (printf "MCP Gateway of the multi-agents platform: one endpoint for the %d tools of %s. Every call is checked against the caller's access profile: authorize it with your OpenShift token." $count (join ", " $titles))
+      "url" (include "multi-agents.mcpGateway.agentUrl" .)
+      "transport" "streamable-http"
+      "tools" $tools }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: mlflow
+data:
+  registry_sync.py: |-
+{{ .Files.Get "files/mlflow/registry_sync.py" | indent 4 }}
+  {{- range $key, $rel := $skillFiles }}
+  {{ $key }}: {{ $.Files.Get (printf "files/skills/%s" $rel) | quote }}
+  {{- end }}
+  {{- if $mcp }}
+  mcp-server.json: {{ $server | toJson | quote }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: mlflow
+---
+# The MLflow Kubernetes authorization plugin checks skills and mcpservers of mlflow.kubeflow.org in
+# the workspace namespace. Bulk registration and creating an MCP server need broad (unnamed) grants;
+# mlflow-operator-mlflow-integration only gives get/list on them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: mlflow
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+- apiGroups: [mlflow.kubeflow.org]
+  resources:
+  {{- if $skills }}
+  - skills
+  {{- end }}
+  {{- if $mcp }}
+  - mcpservers
+  {{- end }}
+  verbs: [get, list, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: mlflow
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ $ns }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: mlflow
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    # kept after success: oc logs job/mlflow-registry-sync shows the versions and aliases
+    "helm.sh/hook-delete-policy": before-hook-creation
+    "argocd.argoproj.io/hook": PostSync
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ $name }}
+      containers:
+      - name: sync
+        # any Python 3.9+ image: the script uses the standard library only
+        image: {{ include "multi-agents.image" (dict "root" . "image" .Values.agents.claims.image) }}
+        imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+        command: ["python", "/opt/registry-sync/registry_sync.py"]
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: {{ .Values.mlflow.trackingUri | quote }}
+        - name: MLFLOW_WORKSPACE
+          value: {{ include "multi-agents.mlflow.workspace" . | quote }}
+        {{- if $skills }}
+        - name: SKILLS_DIR
+          value: /opt/registry-sync/skills
+        - name: SKILLS_GIT_URL
+          value: {{ .Values.mlflow.skills.git.url | default .Values.rhoaiCatalog.repository.url | default "" | quote }}
+        - name: SKILLS_GIT_REF
+          value: {{ .Values.mlflow.skills.git.ref | quote }}
+        - name: SKILLS_GIT_PATH
+          value: {{ .Values.mlflow.skills.git.path | quote }}
+        - name: SKILL_ALIAS
+          value: {{ .Values.mlflow.skills.alias | quote }}
+        - name: SKILL_PROMOTE
+          value: {{ .Values.mlflow.skills.promoteOnSync | quote }}
+        {{- end }}
+        {{- if $mcp }}
+        - name: MCP_SERVER_FILE
+          value: /opt/registry-sync/mcp-server.json
+        - name: MCP_ALIAS
+          value: {{ .Values.mlflow.mcpRegistry.alias | quote }}
+        {{- end }}
+        volumeMounts:
+        - {name: sync, mountPath: /opt/registry-sync, readOnly: true}
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+      volumes:
+      - name: sync
+        configMap:
+          name: {{ $name }}
+          items:
+          - {key: registry_sync.py, path: registry_sync.py}
+          {{- range $key, $rel := $skillFiles }}
+          - {key: {{ $key | quote }}, path: {{ printf "skills/%s" $rel | quote }}}
+          {{- end }}
+          {{- if $mcp }}
+          - {key: mcp-server.json, path: mcp-server.json}
+          {{- end }}
+{{- end }}

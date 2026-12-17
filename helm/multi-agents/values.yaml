@@ -643,6 +643,29 @@ mlflow:
     # Move the alias to the version synced from the chart on every helm upgrade.
     # Set false to keep versions promoted from the MLflow UI.
     promoteOnSync: true
+  # Skill Registry (OpenShift AI 3.6, Technology Preview; dashboard AI hub > Skills, flag
+  # skillRegistry): the decision procedures skills/<name>/SKILL.md of the repository, registered
+  # from git by the job mlflow-registry-sync (PostSync) with a content digest: unchanged skills keep
+  # their version, a changed one gets the next. Needs the MLflow of OpenShift AI 3.6.
+  skills:
+    enabled: false
+    alias: production
+    promoteOnSync: true             # false: the alias moves only when it does not exist yet
+    git:
+      # Repository the registry points to (consumers pull the skill from it). Empty: the
+      # rhoaiCatalog.repository.url; Argo CD passes its own repoURL and targetRevision.
+      url: ""                       # e.g. https://github.com/<org>/<repo>.git
+      ref: main                     # branch, tag or commit holding these files
+      path: skills                  # directory of the skills in the repository
+  # MCP Registry (Technology Preview; flags mcpRegistry, genAiMcpRegistryServers): the MCP Gateway
+  # (its agent URL, multi-agents.mcpGateway.agentUrl) as one active registry entry with its tools,
+  # shown as "Registered" in the AI asset endpoints and the playground of this project. Same URL as
+  # the gen-ai-aa-mcp-servers ConfigMap entry, which the registry entry then replaces.
+  mcpRegistry:
+    enabled: false
+    name: multi-agents/mcp-gateway  # <reverse-dns namespace>/<slug>
+    title: Multi-agents MCP Gateway (Red Hat AI)
+    alias: production
 
 # =============================================================================
 # Guardrails (NeMo Guardrails via TrustyAI Operator)

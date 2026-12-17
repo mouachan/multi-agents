@@ -42,6 +42,12 @@ helm lint only logs these failures.
 {{- if and $registry.enabled (gt (len $registry.description) 100) -}}
 {{- $errors = append $errors "mcpGateway.external.registry.description: 100 characters at most (MCP server schema)" -}}
 {{- end -}}
+{{- if and $v.mlflow.mcpRegistry.enabled (not $v.mcpGateway.enabled) -}}
+{{- $errors = append $errors "mlflow.mcpRegistry.enabled requires mcpGateway.enabled: its only entry is the MCP Gateway" -}}
+{{- end -}}
+{{- if and $v.mlflow.mcpRegistry.enabled (not (regexMatch "^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]/[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]$" $v.mlflow.mcpRegistry.name)) -}}
+{{- $errors = append $errors "mlflow.mcpRegistry.name: <reverse-dns namespace>/<slug>, e.g. multi-agents/mcp-gateway (MLflow MCP server name)" -}}
+{{- end -}}
 
 {{- /* ---------------------------------------------------------------- operator APIs */}}
 {{- if not (or $v.global.skipApiChecks $v.global.gitops) -}}
