@@ -138,11 +138,23 @@ installer creates two Helm releases, which Argo CD deploys here with the install
 | Key-encryption key | Secret kept by the chart (`lookup`) | generated once by `helm/openshell` (the chart's `lookup` does not work under Argo CD) |
 | Agent Sandbox | Red Hat build, installed beforehand | `helm/cluster-operators`, channel `preview-0.9` |
 
-Phase 1 (this release) replaces the former development gateway (upstream chart, unauthenticated
-callers with the mTLS client certificate) and keeps `run_python` working: `sandbox-server` uses
-OAuth client credentials and trusts the gateway CA only. Running the agents in sandboxes is a
-later phase. After the first sync, add `sandbox-server` as a member of the workspace `default`
-(OpenShell dashboard, as a member of `equipe-ops`).
+Phase 1 replaces the former development gateway (upstream chart, unauthenticated callers with the
+mTLS client certificate) and keeps `run_python` working: `sandbox-server` uses OAuth client
+credentials and trusts the gateway CA only. With `cluster.sandbox` alone, add `sandbox-server` as a
+member of the workspace `default` after the first sync (OpenShell dashboard, as a member of
+`equipe-ops`).
+
+Phase 2-3, **agents in OpenShell sandboxes** (`cluster.sandboxAgents: true`, off by default; needs
+images built from this revision): each domain agent runs in its own OpenShell sandbox of the
+workspace `agents`, with its own policy (`openshell/policies/<agent>-agent-policy.yaml`), visible
+and enforced by its supervisor, listed in the OpenShell dashboard and on **AI hub > Agents >
+Deployments** (project `openshell`). A reconciler of `helm/multi-agents` (PostSync hook and CronJob,
+as the Keycloak client `openshell-automation-openshell`, role `openshell-admin`) creates and keeps
+them, and makes `sandbox-server` a member of `default` (no manual step). The backend calls each
+agent at the service URL the gateway prints, `https://agents--<agent>.openshell.localhost:8080`,
+through the gateway Service; the agent checks the backend's JWT-SVID against the SPIRE OIDC keys.
+No cluster-level change is needed. Details, the measured behaviour and the limits:
+[openshell/README.md](openshell/README.md#agents-in-openshell-sandboxes).
 
 ## 8. Skill Registry (Technology Preview)
 
@@ -245,6 +257,9 @@ oc logs job/mlflow-registry-sync -n multi-agents | tail -1                   # R
 oc get evalhub evalhub -n multi-agents -o jsonpath='{.status.phase}{"\n"}'  # Ready
 # with cluster.sandbox: openshell.status connected (OIDC role and workspace membership)
 oc exec -n multi-agents deploy/sandbox-server -- curl -s localhost:8080/health
+# with cluster.sandboxAgents: three sandboxes Ready, the reconciler in sync
+oc get sandboxes.agents.x-k8s.io -n openshell -l openshell.ai/sandbox-workspace=agents
+oc logs -n multi-agents job/openshell-reconciler | tail -4
 ```
 
 Then validate the business, not HTTP codes: process one case per domain (decision and reasoning),
@@ -267,5 +282,8 @@ a chat with RAG answers, the traces of the processing in MLflow (experiment
   EvalHub API reference and the dashboard examples (first comparison verified: gsm8k on 10
   examples, llama-scout-17b 1, gpt-oss-120b 0).
 * OpenShell: Technology Preview; the PostgreSQL URI does not verify the server certificate
-  (`sslmode=require`); workspace membership of `sandbox-server` is a manual step. The domain agents
-  run as Agent Sandboxes (section 4b), not inside OpenShell-managed sandboxes (not documented in 3.6).
+  (`sslmode=require`); without `cluster.sandboxAgents` the workspace membership of `sandbox-server`
+  is a manual step and the domain agents run as Agent Sandboxes (section 4b). Agents inside
+  OpenShell sandboxes (`cluster.sandboxAgents`) are not a documented 3.6 pattern: they rely on
+  service forwarding with bearer passthrough and the built-in `*.openshell.localhost` certificate
+  name, and their limits are listed in openshell/README.md.
