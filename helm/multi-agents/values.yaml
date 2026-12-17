@@ -16,7 +16,7 @@ global:
   # Tag of every image built from this repository (scripts/build-all.sh builds them all with one
   # tag). A component's image.tag pins that component only: leave them empty so that an upgrade
   # with --reset-then-reuse-values deploys the tag of the new chart.
-  imageTag: v3.6.0
+  imageTag: v3.6.1
 
   # Image pull policy
   imagePullPolicy: IfNotPresent
