@@ -52,6 +52,10 @@ metadata:
     mcp-server: {{ $name }}
   annotations:
     argocd.argoproj.io/sync-wave: "5"
+    {{- if and (include "multi-agents.mcpGateway.guardrails" $root) (has $name $root.Values.mcpGateway.guardrails.servers) }}
+    # tool arguments and results checked by NeMo (injection) at the gateway
+    mcp.kuadrant.io/guardrails-config-ids: {{ $root.Values.guardrails.injection.configId | quote }}
+    {{- end }}
 spec:
   {{- with $reg.prefix }}
   prefix: {{ . | quote }}

@@ -717,11 +717,16 @@ mcpGateway:
   guardrails:
     enabled: true                 # needs guardrails.enabled and guardrails.injection.enabled
     failMode: deny                # deny: 503 when NeMo is unreachable | allow: unchecked
+    # Servers whose tool calls are checked (per-server config IDs; none globally). The classifier
+    # reads the whole text in sliding windows on CPU: a full OCR'd document takes minutes, past the
+    # router's 8 s, and the NeMo pod stays busy after the router gave up. ocr (whole documents) and
+    # sandbox (generated code) are not checked.
+    servers: [claims, tenders, postal, tracking, rag]
     # Its own NeMo server (injection config only): the router waits at most 8 s per check, which
     # the shared server exceeded when the PII checks of concurrent processings queued before them
     server:
       name: multi-agents-tool-guardrails
-      replicas: 2
+      replicas: 3
       resources:
         requests: {cpu: "2", memory: 2Gi}
         limits: {cpu: "4", memory: 4Gi}
