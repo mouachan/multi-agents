@@ -1,0 +1,85 @@
+{{- if and .Values.maasGateway.enabled .Values.maasGateway.governanceCheck.enabled }}
+{{- $c := .Values.maasGateway.governanceCheck }}
+{{- $host := printf "%s.%s" .Values.maasGateway.hostnamePrefix (include "rhoai.domain" .) }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: maas-governance-check
+  namespace: openshift-ingress
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: maas-governance-check
+rules:
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [gateways]
+  verbs: [get]
+- apiGroups: [kuadrant.io]
+  resources: [kuadrants, authpolicies, tokenratelimitpolicies, ratelimitpolicies]
+  verbs: [get, list]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: maas-governance-check
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: maas-governance-check}
+subjects:
+- {kind: ServiceAccount, name: maas-governance-check, namespace: openshift-ingress}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: maas-governance-check
+  namespace: openshift-ingress
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1500
+  template:
+    spec:
+      serviceAccountName: maas-governance-check
+      restartPolicy: Never
+      containers:
+      - name: check
+        image: {{ .Values.cliImage }}
+        resources:
+          requests: {cpu: 20m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -u
+          K={{ $c.kuadrantNamespace }}
+          ready() { oc get kuadrant kuadrant -n $K -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'; }
+          restart_rhcl() {
+            echo "Restarting the RHCL operator ($1)"
+            oc delete pod -n {{ $c.rhclOperatorNamespace }} -l app=kuadrant,control-plane=controller-manager --wait=false
+            sleep 60
+          }
+          for i in $(seq 1 60); do
+            [ "$(oc get gateway maas-default-gateway -n openshift-ingress -o jsonpath='{.status.conditions[?(@.type=="Programmed")].status}')" = True ] && break
+            sleep 10
+          done
+          echo "MaaS gateway Programmed"
+          for attempt in 1 2 3; do
+            [ "$(ready)" = MissingDependency ] && restart_rhcl "Kuadrant MissingDependency"
+            for i in $(seq 1 30); do
+              pending=$(oc get authpolicy,tokenratelimitpolicy -n openshift-ingress -o jsonpath='{range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Enforced")].status}{" "}{end}' | tr ' ' '\n' | grep -v '=True$' | grep . )
+              [ -z "$pending" ] && break
+              sleep 10
+            done
+            [ -n "$pending" ] && echo "Policies not enforced: $pending"
+            code=$(curl -sk -m 15 -o /dev/null -w '%{http_code}' https://{{ $host }}/v1/models)
+            echo "attempt $attempt: GET https://{{ $host }}/v1/models without a key -> $code"
+            if [ "$code" = 401 ]; then echo "MaaS governance enforced"; exit 0; fi
+            if [ "$code" = 200 ]; then restart_rhcl "MaaS answers 200 without a key: fail open"; else sleep 30; fi
+          done
+          echo "MaaS does not refuse calls without a key (last answer: $code)"; exit 1
+{{- end }}

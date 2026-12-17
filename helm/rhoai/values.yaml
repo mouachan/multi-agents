@@ -89,6 +89,14 @@ maasGateway:
   hostnamePrefix: maas
   gatewayClassName: openshift-default
   accessLabel: maas.opendatahub.io/gateway-access
+  # After each sync: the gateway is Programmed, its policies are Enforced and a call without a key
+  # gets 401. RHCL started before a dependency enforces nothing and MaaS answers 200 (OpenShift
+  # AI 3.6 known issue, "fail open"): the job then restarts the RHCL operator, and fails if it
+  # still answers anything but 401
+  governanceCheck:
+    enabled: true
+    kuadrantNamespace: kuadrant-system
+    rhclOperatorNamespace: openshift-operators
 
 mlflow:
   enabled: true
