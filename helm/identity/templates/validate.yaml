@@ -38,6 +38,20 @@ OAuth object would lock every user out of the cluster.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- $os := .Values.openshell -}}
+{{- if $os.enabled -}}
+{{- if include "identity.isPlaceholder" $os.dashboardHost -}}
+{{- $errors = append $errors "openshell.dashboardHost: host of the OpenShell dashboard Route (dashboard-openshell.<apps-domain>), its OIDC callback" -}}
+{{- end -}}
+{{- if or (not $os.adminRole) (not $os.userRole) (eq $os.adminRole $os.userRole) -}}
+{{- $errors = append $errors "openshell.adminRole / userRole: two distinct realm roles" -}}
+{{- end -}}
+{{- range concat ($os.adminTeams | default list) ($os.userTeams | default list) -}}
+{{- if not (has . $teams) -}}
+{{- $errors = append $errors (printf "openshell: team %s is not in teams" .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if $errors -}}
 {{- fail (printf "\nidentity: set these values:\n  - %s" (join "\n  - " $errors)) -}}
 {{- end -}}

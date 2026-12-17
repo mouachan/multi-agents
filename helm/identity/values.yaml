@@ -84,6 +84,35 @@ legacyGroups:
   - multi-agents-btp
   - multi-agents-logistics
 
+# OpenShell gateway and dashboard (OpenShift AI 3.6, Technology Preview), Keycloak setup of the 3.6
+# install guide, ensured at every sync:
+#   - realm roles adminRole / userRole: the gateway reads realm_access.roles (built-in "roles"
+#     scope); the teams below get them (added at every sync, never removed here). A standard user
+#     also needs membership in each OpenShell workspace (OpenShell dashboard or CLI);
+#   - apiClient: the gateway API audience (enabled, no flow, no secret);
+#   - dashboardClient: confidential, standard flow with PKCE S256, redirect
+#     https://<dashboardHost>/oauth2/callback; cliClient: public, PKCE S256, loopback redirect
+#     http://127.0.0.1/* (openshell gateway add / login);
+#   - serviceClients: confidential, client credentials only (a workload calling the gateway, e.g.
+#     sandbox-server of run_python), its service account gets userRole;
+#   - audience mapper "openshell-gateway-audience" (apiClient in the access token aud) on the
+#     dashboard, CLI and service clients.
+# Client IDs follow the guide's <name>-<gateway namespace>. The secrets of the confidential clients
+# are read from Keycloak at every sync into one Secret each (keys client-id, client-secret, and
+# subject for a service client: the "sub" to add as workspace member), copied by their consumer.
+openshell:
+  enabled: false
+  dashboardHost: REPLACE_WITH_OPENSHELL_DASHBOARD_HOST   # dashboard-openshell.<apps-domain>
+  adminRole: openshell-admin
+  userRole: openshell-user
+  adminTeams: [equipe-ops]
+  userTeams: [equipe-demo-admin, equipe-finance, equipe-btp, equipe-logistique]
+  apiClient: openshell-api-openshell
+  cliClient: openshell-cli-openshell
+  dashboardClient: {clientId: openshell-dashboard-openshell, secret: openshell-dashboard-client}
+  serviceClients:
+    - {clientId: openshell-sandbox-server-openshell, secret: openshell-sandbox-server-client}
+
 job:
   backoffLimit: 2
   activeDeadlineSeconds: 600

@@ -12,8 +12,13 @@
 #   - legacy groups of /config/legacy.txt (one group = one profile, the previous model): their
 #     declared members join their teams, then the group is deleted (once);
 #   - a password for each user without a key in the credentials Secret (mounted on /existing),
-#     written to /work/new (in memory) for the next container, which stores it.
+#     written to /work/new (in memory) for the next container, which stores it;
+#   - with OPENSHELL=true, the OpenShell gateway's realm roles (given to the teams of
+#     /config/openshell-teams.txt, "team|role") and OIDC clients, ensured at every sync; the
+#     credentials of its confidential clients are written to /work/clients/<Secret>/ (in memory).
 # Env: KC_URL REALM CLIENT_ID MAPPER_NAME EMAIL_DOMAIN KC_ADMIN_USER KC_ADMIN_PASSWORD
+#      OPENSHELL OS_ADMIN_ROLE OS_USER_ROLE OS_API_CLIENT OS_CLI_CLIENT OS_DASHBOARD_CLIENT
+#      OS_DASHBOARD_SECRET OS_DASHBOARD_HOST
 set -euo pipefail
 
 K=/opt/keycloak/bin/kcadm.sh
@@ -22,7 +27,8 @@ STATE=/config
 EXISTING=/existing
 INITIAL=/initial
 OUT=/work/new
-mkdir -p "$OUT"
+CLIENTS=/work/clients
+mkdir -p "$OUT" "$CLIENTS"
 
 # kcadm reads stdin: never let it consume the input of a loop
 kc() { "$K" "$@" --config "$CFG" </dev/null; }
@@ -108,6 +114,97 @@ while read -r t; do
   kc add-roles -r "$REALM" --gname "$t" --cclientid realm-management --rolename realm-admin
   echo "team $t: administers realm $REALM"
 done <<< "$(lines "$STATE/realm-admins.txt")"
+
+# ---------------------------------------------------------------- OpenShell (Technology Preview)
+# Before the users: a failure here must not happen after a password was set but not stored.
+# Clients of the OpenShift AI 3.6 install guide. Their settings are the platform's, ensured at every
+# sync; people, teams and workspace membership stay managed elsewhere.
+client_uuid() { kc get clients -r "$REALM" -q clientId="$1" --fields id --format csv --noquotes; }
+
+ensure_client() {  # clientId, then kcadm -s settings; prints the client's id
+  local id
+  id=$(client_uuid "$1")
+  if [ -z "$id" ]; then
+    id=$(kc create clients -r "$REALM" -s clientId="$1" "${@:2}" -i)
+    echo "client $1: created" >&2
+  else
+    kc update "clients/$id" -r "$REALM" "${@:2}"
+    echo "client $1: settings ensured" >&2
+  fi
+  echo "$id"
+}
+
+audience_mapper() {  # client id, clientId: the gateway API client in the "aud" of its access tokens
+  local mid mname mtype found=""
+  while IFS=, read -r mid mname mtype; do
+    [ "$mname" = openshell-gateway-audience ] && found="$mid,$mtype"
+  done < <(kc get "clients/$1/protocol-mappers/models" -r "$REALM" --fields id,name,protocolMapper --format csv --noquotes)
+  if [ "${found#*,}" = oidc-audience-mapper ]; then echo "client $2: audience mapper present"; return 0; fi
+  [ -n "$found" ] && kc delete "clients/$1/protocol-mappers/models/${found%%,*}" -r "$REALM"
+  kc create "clients/$1/protocol-mappers/models" -r "$REALM" -s name=openshell-gateway-audience -s protocol=openid-connect \
+    -s protocolMapper=oidc-audience-mapper -s "config.\"included.client.audience\"=$OS_API_CLIENT" \
+    -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' \
+    -s 'config."introspection.token.claim"=true' -s 'config."lightweight.claim"=false' >/dev/null
+  echo "client $2: audience $OS_API_CLIENT in its access tokens"
+}
+
+# "value" of the pretty-printed JSON object on stdin (kcadm output), for a top-level string field
+json_field() { sed -n "s/^ *\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -n 1; }
+
+store_client() {  # client id, clientId, Secret name: its credentials, read at every sync
+  local dir="$CLIENTS/$3"
+  mkdir -p "$dir"
+  printf '%s' "$2" > "$dir/client-id"
+  kc get "clients/$1/client-secret" -r "$REALM" | json_field value | tr -d '\n' > "$dir/client-secret"
+  [ -s "$dir/client-secret" ] || { echo "client $2: no client secret"; exit 1; }
+}
+
+if [ "${OPENSHELL:-false}" = true ]; then
+  # realm roles: the gateway reads realm_access.roles (built-in "roles" client scope)
+  for r in "$OS_ADMIN_ROLE" "$OS_USER_ROLE"; do
+    if kc get "roles/$r" -r "$REALM" >/dev/null 2>&1; then echo "realm role $r: present"
+    else kc create roles -r "$REALM" -s name="$r" -s "description=OpenShell gateway role" >/dev/null; echo "realm role $r: created"; fi
+  done
+  # added at every sync, never removed here (like realm-admin)
+  while IFS='|' read -r t r; do
+    [ -z "$t" ] && continue
+    if [ -z "$(group_id "$t")" ]; then echo "team $t: not found, no role $r"; continue; fi
+    kc add-roles -r "$REALM" --gname "$t" --rolename "$r"
+    echo "team $t: realm role $r"
+  done <<< "$(lines "$STATE/openshell-teams.txt")"
+
+  COMMON=(-s enabled=true -s protocol=openid-connect -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false
+          -s 'attributes."oauth2.device.authorization.grant.enabled"=false' -s 'attributes."dpop.bound.access.tokens"=false')
+  # gateway API audience: no flow, no secret
+  ensure_client "$OS_API_CLIENT" "${COMMON[@]}" -s 'name=OpenShell gateway API' -s publicClient=true \
+    -s standardFlowEnabled=false -s serviceAccountsEnabled=false -s 'attributes."pkce.code.challenge.method"=' >/dev/null
+  # dashboard (oauth2-proxy): confidential, code flow with PKCE S256
+  url="https://$OS_DASHBOARD_HOST"
+  dashboard=$(ensure_client "$OS_DASHBOARD_CLIENT" "${COMMON[@]}" -s 'name=OpenShell dashboard' -s publicClient=false \
+    -s clientAuthenticatorType=client-secret -s standardFlowEnabled=true -s serviceAccountsEnabled=false \
+    -s 'attributes."pkce.code.challenge.method"=S256' -s "rootUrl=$url" -s "baseUrl=$url" \
+    -s "redirectUris=[\"$url/oauth2/callback\"]" -s "webOrigins=[\"$url\"]" -s "attributes.\"post.logout.redirect.uris\"=$url/*")
+  audience_mapper "$dashboard" "$OS_DASHBOARD_CLIENT"
+  store_client "$dashboard" "$OS_DASHBOARD_CLIENT" "$OS_DASHBOARD_SECRET"
+  # CLI: public, code flow with PKCE S256, callback on a loopback port chosen by the CLI
+  cli=$(ensure_client "$OS_CLI_CLIENT" "${COMMON[@]}" -s 'name=OpenShell CLI' -s publicClient=true \
+    -s standardFlowEnabled=true -s serviceAccountsEnabled=false -s 'attributes."pkce.code.challenge.method"=S256' \
+    -s 'redirectUris=["http://127.0.0.1/*"]' -s rootUrl= -s baseUrl= -s 'webOrigins=[]')
+  audience_mapper "$cli" "$OS_CLI_CLIENT"
+  # workloads: client credentials only, their service account has the user role
+  while IFS='|' read -r c s; do
+    [ -z "$c" ] && continue
+    svc=$(ensure_client "$c" "${COMMON[@]}" -s "name=OpenShell workload $c" -s publicClient=false \
+      -s clientAuthenticatorType=client-secret -s standardFlowEnabled=false -s serviceAccountsEnabled=true)
+    audience_mapper "$svc" "$c"
+    subject=$(kc get "clients/$svc/service-account-user" -r "$REALM" --fields id | json_field id)
+    [ -n "$subject" ] || { echo "client $c: no service account user"; exit 1; }
+    kc add-roles -r "$REALM" --uid "$subject" --rolename "$OS_USER_ROLE"
+    store_client "$svc" "$c" "$s"
+    printf '%s' "$subject" > "$CLIENTS/$s/subject"
+    echo "client $c: client credentials, role $OS_USER_ROLE, subject $subject"
+  done <<< "$(lines "$STATE/openshell-service-clients.txt")"
+fi
 
 # ---------------------------------------------------------------- demo users (seeded once)
 declare -A USER_TEAMS

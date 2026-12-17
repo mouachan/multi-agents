@@ -18,7 +18,18 @@ Keycloak (Red Hat build of Keycloak) as the single source of roles:
    - a password for each user without a key in Secret `keycloak-demo-users`: the key of the
      optional Secret `identity-initial-passwords` (created by hand before the first sync), or a
      generated one. The passwords are stored in `keycloak-demo-users` (one key per user) and never
-     changed again; delete a key to reset that password at the next sync.
+     changed again; delete a key to reset that password at the next sync;
+   - with `openshell.enabled` (GitOps: `cluster.sandbox`), the Keycloak setup of the OpenShell
+     gateway of the OpenShift AI 3.6 install guide, ensured at every sync: realm roles
+     `openshell-admin` / `openshell-user` (read by the gateway in `realm_access.roles`) given to the
+     `adminTeams` / `userTeams`; clients `openshell-api-openshell` (API audience, no flow),
+     `openshell-dashboard-openshell` (confidential, PKCE S256, callback
+     `https://<openshell.dashboardHost>/oauth2/callback`), `openshell-cli-openshell` (public, PKCE
+     S256, `http://127.0.0.1/*`) and the `serviceClients` (client credentials, service account with
+     `openshell-user`), the last three with the audience mapper `openshell-gateway-audience`. The
+     confidential clients' credentials are stored in one Secret each (`openshell-dashboard-client`,
+     `openshell-sandbox-server-client`: keys `client-id`, `client-secret`, and `subject` for a
+     service client), which their consumers copy (`helm/openshell`, `helm/multi-agents`).
 2. **OAuth `cluster`**: the Keycloak OpenID provider with the `groups` claim. OpenShift creates the
    user's groups (= roles) at login and keeps the membership in sync with Keycloak, so RBAC, MaaS
    subscriptions and agent profiles (chart `multi-agents`), which name these groups, follow
@@ -32,6 +43,7 @@ Keycloak (Red Hat build of Keycloak) as the single source of roles:
 | `keycloak.url` | `https://sso.<apps-domain>` |
 | `oauth.provider.issuer` | `https://sso.<apps-domain>/realms/sso` |
 | `oauth.provider.clientSecretName` | `oc get oauth cluster -o jsonpath='{.spec.identityProviders[0].openID.clientSecret.name}'` |
+| `openshell.dashboardHost` (with `openshell.enabled`) | `dashboard-openshell.<apps-domain>` |
 
 The render fails while one of them is a placeholder: a wrong issuer would lock everyone out.
 Check `keycloak.image` against the running Keycloak (`oc get pod keycloak-0 -n keycloak -o
@@ -42,6 +54,8 @@ jsonpath='{.spec.containers[0].image}'`).
 oc create secret generic identity-initial-passwords -n keycloak --from-literal=<user>=<password>
 # the passwords
 oc extract secret/keycloak-demo-users -n keycloak --to=-
+# OpenShell: the subject to add as member of the OpenShell workspace used by sandbox-server
+oc extract secret/openshell-sandbox-server-client -n keycloak --keys=subject --to=-
 ```
 
 ## OAuth ownership

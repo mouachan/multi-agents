@@ -2,9 +2,17 @@
 Keycloak realm sync: roles of the OpenShift client and their claim mapper, teams and demo users seeded once
 (files/keycloak-sync.sh, Keycloak image with kcadm), then the passwords set in this run stored in
 the credentials Secret (files/store-passwords.sh, oc). Runs after every sync (Argo CD PostSync).
+With openshell.enabled, also the OpenShell roles and clients; the client credentials are stored
+in one Secret per client (files/store-client-secrets.sh).
 */}}
 {{- $ns := .Values.keycloak.namespace }}
 {{- $name := include "identity.syncName" . }}
+{{- $os := .Values.openshell }}
+{{- $clientSecrets := list }}
+{{- if $os.enabled }}
+{{- $clientSecrets = append $clientSecrets $os.dashboardClient.secret }}
+{{- range $os.serviceClients }}{{ $clientSecrets = append $clientSecrets .secret }}{{ end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -17,6 +25,23 @@ data:
     {{- .Files.Get "files/keycloak-sync.sh" | nindent 4 }}
   store-passwords.sh: |
     {{- .Files.Get "files/store-passwords.sh" | nindent 4 }}
+  store-client-secrets.sh: |
+    {{- .Files.Get "files/store-client-secrets.sh" | nindent 4 }}
+  openshell-teams.txt: |
+    {{- if $os.enabled }}
+    {{- range $os.adminTeams }}
+    {{ . }}|{{ $os.adminRole }}
+    {{- end }}
+    {{- range $os.userTeams }}
+    {{ . }}|{{ $os.userRole }}
+    {{- end }}
+    {{- end }}
+  openshell-service-clients.txt: |
+    {{- if $os.enabled }}
+    {{- range $os.serviceClients }}
+    {{ .clientId }}|{{ .secret }}
+    {{- end }}
+    {{- end }}
   roles.txt: |
     {{- range .Values.roles }}
     {{ . }}
@@ -58,7 +83,11 @@ rules:
   verbs: [create]
 - apiGroups: [""]
   resources: [secrets]
-  resourceNames: [{{ .Values.credentialsSecret | quote }}]
+  resourceNames:
+  - {{ .Values.credentialsSecret | quote }}
+  {{- range $clientSecrets }}
+  - {{ . | quote }}
+  {{- end }}
   verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -114,6 +143,16 @@ spec:
           valueFrom: {secretKeyRef: {name: {{ .Values.keycloak.adminSecret }}, key: username}}
         - name: KC_ADMIN_PASSWORD
           valueFrom: {secretKeyRef: {name: {{ .Values.keycloak.adminSecret }}, key: password}}
+        {{- if $os.enabled }}
+        - {name: OPENSHELL, value: "true"}
+        - {name: OS_ADMIN_ROLE, value: {{ $os.adminRole | quote }}}
+        - {name: OS_USER_ROLE, value: {{ $os.userRole | quote }}}
+        - {name: OS_API_CLIENT, value: {{ $os.apiClient | quote }}}
+        - {name: OS_CLI_CLIENT, value: {{ $os.cliClient | quote }}}
+        - {name: OS_DASHBOARD_CLIENT, value: {{ $os.dashboardClient.clientId | quote }}}
+        - {name: OS_DASHBOARD_SECRET, value: {{ $os.dashboardClient.secret | quote }}}
+        - {name: OS_DASHBOARD_HOST, value: {{ $os.dashboardHost | quote }}}
+        {{- end }}
         resources:
           requests: {cpu: 100m, memory: 256Mi}
           limits: {cpu: "1", memory: 512Mi}
@@ -130,7 +169,7 @@ spec:
       containers:
       - name: store-passwords
         image: {{ .Values.cliImage | quote }}
-        command: [/bin/bash, /scripts/store-passwords.sh]
+        command: [/bin/bash, -c, "bash /scripts/store-passwords.sh && bash /scripts/store-client-secrets.sh"]
         env:
         - {name: NAMESPACE, value: {{ $ns | quote }}}
         - {name: SECRET, value: {{ .Values.credentialsSecret | quote }}}
@@ -152,7 +191,7 @@ spec:
         secret: {secretName: {{ .Values.credentialsSecret }}, optional: true}
       - name: initial
         secret: {secretName: {{ .Values.initialPasswordsSecret }}, optional: true}
-      # passwords between the two containers: memory only
+      # passwords and client secrets between the two containers: memory only
       - name: work
         emptyDir: {medium: Memory, sizeLimit: 1Mi}
       - name: tmp
