@@ -1,0 +1,21 @@
+passthrough: true
+rails:
+  input:
+    flows:
+      - injection detection
+      - hf classifier check windowed input $classifier="prompt-injection"
+  config:
+    injection_detection:
+      injections:
+        - code
+        - sqli
+        - template
+        - xss
+    hf_classifier:
+      prompt-injection:
+        engine: local
+        model: "/app/models/prompt-injection" # currently uses patronus-studio/wolf-defender-prompt-injection
+        task: text-classification
+        threshold: 0.5
+        blocked_labels:
+          - "injection"

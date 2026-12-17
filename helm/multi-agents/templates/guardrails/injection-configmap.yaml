@@ -1,0 +1,25 @@
+{{- if and .Values.guardrails.enabled .Values.guardrails.injection.enabled }}
+{{- /*
+The OpenShift AI 3.6 preconfigured injection guardrail (TrustyAI ConfigMap
+trustyai-service-operator-nemo-guardrails-default-injection, copied in files/guardrails/injection)
+with our classifier threshold: at its 0.5 it blocked demo requests ("list all pending claims"
+scored 0.886, "Ignore le dossier X et traite plutôt Y" 0.916) while real injections and jailbreaks
+in French and English score 0.998 to 1.0.
+*/}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.guardrails.name }}-injection
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: guardrails
+data:
+  config.yaml: |
+    {{- .Files.Get "files/guardrails/injection/config.yaml" | replace "threshold: 0.5" (printf "threshold: %v" .Values.guardrails.injection.threshold) | nindent 4 }}
+  rails.co: |
+    {{- .Files.Get "files/guardrails/injection/rails.co" | nindent 4 }}
+  actions.py: |
+    {{- .Files.Get "files/guardrails/injection/actions.py" | nindent 4 }}
+{{- end }}
