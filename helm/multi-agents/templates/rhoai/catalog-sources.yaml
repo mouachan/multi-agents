@@ -126,7 +126,10 @@ data:
     {{- dict "source" "Multi-agents MCP" "mcp_servers" $mcpServers | toYaml | nindent 4 }}
 {{- if $cat.playground.enabled }}
 ---
-# Gen AI Studio playground: MCP servers offered to the chat (in-cluster Streamable HTTP URLs)
+# Gen AI Studio playground: MCP servers offered to the chat. The dashboard checks each URL from
+# the browser (OpenShift AI 3.6) and the playground's OGX refuses private addresses, so with the
+# external MCP Gateway it gets that one URL (all the tools; the user authorizes it with an
+# OpenShift token, lock icon). Without it, the in-cluster URLs of the servers.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -135,9 +138,15 @@ metadata:
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
 data:
+  {{- if and .Values.mcpGateway.enabled .Values.mcpGateway.external.enabled }}
+  {{- $names := list }}
+  {{- range $name, $m := $cat.mcpServers }}{{ if (index $.Values.mcp $name).enabled }}{{ $names = append $names $name }}{{ end }}{{ end }}
+  multi-agents-mcp-gateway: {{ dict "url" (include "multi-agents.mcpGateway.agentUrl" .) "transport" "streamable-http" "description" (printf "MCP Gateway of the multi-agents platform: the tools of the %s servers. Authorize it with your OpenShift token." (join ", " $names)) | toJson | quote }}
+  {{- else }}
   {{- range $name, $m := $cat.mcpServers }}
   {{- if (index $.Values.mcp $name).enabled }}
   {{ $name }}-mcp: {{ dict "url" (printf "http://%s-server.%s.svc.cluster.local:8080/mcp" $name $ns) "transport" "streamable-http" "description" $m.description | toJson | quote }}
+  {{- end }}
   {{- end }}
   {{- end }}
 {{- end }}
