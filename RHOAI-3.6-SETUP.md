@@ -62,6 +62,10 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   MCPGatewayExtension. The router checks the arguments before the server runs and the text of the
   result before the agent reads it (indirect prompt injection through documents, OCR, RAG chunks),
   with the `injection` config, `failMode: deny` (NeMo has 2 replicas). Technology Preview.
+  Each check waits up to 8 s: right after the NeMo pods restart (config change), the first checks
+  load the classifier and can time out, so tool calls answer 503 "guardrails check unavailable" for
+  a few seconds. Verified: a tool call whose arguments carry an injection gets 403 "blocked by
+  guardrails" and never reaches the server; a normal call takes ~0.7 s with both checks.
 * Tool results: the MCP servers still mask personal data themselves (config `multi-agents`).
 * Not used: MaaS `AIGuardrail` (3.6 known issue: every ExternalModel request fails with 401/403).
 
