@@ -73,7 +73,6 @@ metadata:
     argocd.argoproj.io/sync-wave: "3"
     {{- include "rhoai.crAnnotations" . | nindent 4 }}
 spec:
-  grpc: {port: 9090}
   kubeRBACProxy: {port: 8443, routePort: 443, serviceRoute: enabled}
   rest: {port: 8080, serviceRoute: disabled}
   postgres:

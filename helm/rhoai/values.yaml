@@ -62,6 +62,7 @@ dsc:
       rawDeploymentServiceConfig: Headless
     kueue:                                         # the Red Hat build of Kueue owns the Kueue CR
       managementState: Unmanaged
+      autoCreateQueues: true     # 3.6 default false: the queue names below are used only with it
       defaultClusterQueueName: default
       defaultLocalQueueName: default
     mcplifecycleoperator: {managementState: Managed}
@@ -115,13 +116,14 @@ modelRegistry:
   namespace: rhoai-model-registries
   name: model-registry
 
-# OdhDashboardConfig spec.dashboardConfig: every feature on except ModelMesh. Flags removed from a
-# release are rejected by its API (3.6: connectionTest removed; externalModels, mlflow,
-# maasAuthPolicies, disable*Profiles, disableFineTuning frozen): check them against the CRD.
+# OdhDashboardConfig spec.dashboardConfig: every feature on. Flags removed from a release are
+# rejected by its API (3.6: connectionTest removed, disableModelMesh deprecated; externalModels,
+# mlflow, maasAuthPolicies, disable*Profiles, disableFineTuning frozen): check them against the CRD.
 dashboard:
   enabled: true
   config:
-    disableModelMesh: true
+    disableLMEval: false          # default true in 3.6: hides Eval Hub (LMEval is enabled in the DSC)
+    disableKueue: false
     agentConfigManagement: true
     agentOps: true
     agentsCatalog: true
@@ -142,6 +144,7 @@ dashboard:
     mcpCatalog: true
     mcpRegistry: true
     modelAsService: true
+    vLLMDeploymentOnMaaS: true    # with modelAsService when MaaS is Managed (MaaS docs)
     observabilityDashboard: true
     projectRBAC: true
     promptManagement: true
@@ -156,5 +159,8 @@ dashboard:
     inferencePriorityField: true
     modelCapabilities: true
     nimWizard: true
+    roleManagement: true
+    toolCalling: true
+    trainingJobs: true
     skillRegistry: true
     workbenchesV2: true
