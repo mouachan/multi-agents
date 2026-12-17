@@ -461,6 +461,7 @@ secrets:
   postgresPassword: "REPLACE_WITH_PASSWORD"
   postgresAdminPassword: "REPLACE_WITH_ADMIN_PASSWORD"
   ogxDbPassword: "REPLACE_WITH_OGX_DB_PASSWORD"
+  evalhubDbPassword: "REPLACE_WITH_EVALHUB_DB_PASSWORD"   # evalhub.enabled
 
   # External MaaS API key (ExternalProvider credential + embeddings): required at the first
   # install (--set secrets.maasExternalApiKey=...), then the existing Secret's key is kept.
@@ -1084,3 +1085,37 @@ observability:
   enabled: true
   # RHOAI monitoring stack (DSCI monitoring): Perses dashboards live next to their datasources
   monitoringNamespace: redhat-ods-monitoring
+
+# =============================================================================
+# EvalHub (OpenShift AI 3.6 evaluation service, TrustyAI operator: EvalHub CR trustyai.opendatahub.io/v1)
+# =============================================================================
+evalhub:
+  enabled: false
+  name: evalhub                     # EvalHub CR, its Route and Service
+  # single: an instance serving this namespace only (namespace edit rights are enough; multi needs
+  # cluster-admin to label tenant namespaces)
+  tenancy: single
+  replicas: 1
+  # Built-in providers and benchmark collections loaded at startup (provider-name / collection-name
+  # labels of the operator's ConfigMaps). Empty: the CRD defaults - providers garak, garak-kfp,
+  # lm-evaluation-harness, inspect, lighteval, ruler, ifbench, followbench and the Red Hat gallery
+  # collections, which use several of them (restricting the providers breaks those collections).
+  # LightEval and Inspect AI are the providers 3.6 delivers as supported.
+  providers: []
+  collections: []
+  # Database: a dedicated database and user in the demo PostgreSQL (created by the init-postgres
+  # job); the connection URL (Secret key db-url) is generated once, never in git (secrets-init with
+  # global.gitops, secrets.evalhubDbPassword otherwise)
+  database:
+    secret: evalhub-db-credentials
+    name: evalhub
+    user: evalhub
+  mlflow:
+    # In-cluster MLflow service (empty: mlflow.trackingUri), whose certificate is signed by the
+    # service CA, trusted through spec.mlflow.tls.caBundle. 3.6 known issue: the bundle EvalHub
+    # generates lacks the ingress CA, so jobs logging to the external MLflow route fail (x509);
+    # for a route, reference a ConfigMap holding the ingress CA here instead.
+    trackingUri: ""
+    caBundle:
+      name: openshift-service-ca.crt   # created by OpenShift in every namespace
+      key: service-ca.crt

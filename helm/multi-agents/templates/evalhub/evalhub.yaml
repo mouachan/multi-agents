@@ -1,0 +1,45 @@
+{{- if .Values.evalhub.enabled }}
+{{- /*
+EvalHub (OpenShift AI 3.6, Develop guide "Deploy a per-tenant EvalHub instance"): the TrustyAI
+operator deploys the API server, its Route and the RBAC of the namespace (Roles evalhub-user and
+evalhub-tenant-admin, ServiceAccounts evalhub-service and evalhub-<ns>-job). Evaluation jobs run here
+and their results are logged to the MLflow workspace of this namespace.
+Database: Secret evalhub-db-credentials (key db-url), created once (secrets-init with global.gitops,
+templates/evalhub/db-secret.yaml otherwise); database and user created in the demo PostgreSQL by the
+init-postgres PostSync job. Until then the server restarts: it cannot reach its database.
+*/}}
+{{- $e := .Values.evalhub }}
+apiVersion: trustyai.opendatahub.io/v1
+kind: EvalHub
+metadata:
+  name: {{ $e.name }}
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: evalhub
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"      # after PostgreSQL (wave 1)
+spec:
+  tenancy: {{ $e.tenancy }}
+  replicas: {{ $e.replicas }}
+  database:
+    type: postgresql
+    secret: {{ $e.database.secret }}
+  {{- /* left out: the CRD defaults (built-in providers and the gallery collections that use them) */}}
+  {{- with $e.providers }}
+  providers: {{ . | toJson }}
+  {{- end }}
+  {{- with $e.collections }}
+  collections: {{ . | toJson }}
+  {{- end }}
+  env:
+  - name: MLFLOW_TRACKING_URI
+    value: {{ $e.mlflow.trackingUri | default .Values.mlflow.trackingUri | quote }}
+  {{- with $e.mlflow.caBundle }}
+  mlflow:
+    tls:
+      caBundle:
+        name: {{ .name }}
+        key: {{ .key }}
+  {{- end }}
+{{- end }}

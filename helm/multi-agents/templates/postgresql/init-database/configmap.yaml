@@ -140,6 +140,42 @@ data:
     PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \
         --host postgresql -d "$OGX_DATABASE" -c "CREATE EXTENSION IF NOT EXISTS vector;"
     echo " => Done"
+    {{- if .Values.evalhub.enabled }}
+
+    # =========================================================================
+    # EvalHub database (OpenShift AI 3.6 EvalHub, Secret evalhub-db-credentials)
+    # =========================================================================
+    # The user owns its database: on PostgreSQL 15 only the owner can create tables in its public
+    # schema. The password follows the Secret on every run (idempotent).
+    EVALHUB_USER="$(cat /evalhub-secrets/user)"
+    EVALHUB_PASSWORD="$(cat /evalhub-secrets/password)"
+    EVALHUB_DATABASE="$(cat /evalhub-secrets/database)"
+    if test -z "$EVALHUB_USER" -o -z "$EVALHUB_PASSWORD" -o -z "$EVALHUB_DATABASE"; then
+        echo ERROR: missing EvalHub database coordinates in Secret {{ .Values.evalhub.database.secret }}
+        exit 1
+    fi
+    if PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+            -tAc "SELECT 1 FROM pg_roles WHERE rolname='$EVALHUB_USER'" | grep -q 1; then
+        echo "EvalHub user exists, updating its password"
+        PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+            -c "ALTER ROLE \"$EVALHUB_USER\" WITH LOGIN PASSWORD '$EVALHUB_PASSWORD';"
+    else
+        echo Creating EvalHub user ...
+        PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+            -c "CREATE ROLE \"$EVALHUB_USER\" WITH LOGIN PASSWORD '$EVALHUB_PASSWORD';"
+    fi
+    if PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+            -lqt | cut -d \| -f 1 | grep -qw "$EVALHUB_DATABASE"; then
+        echo "EvalHub database exists"
+    else
+        echo Creating EvalHub database ...
+        PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+            -c "CREATE DATABASE \"$EVALHUB_DATABASE\" OWNER \"$EVALHUB_USER\";"
+    fi
+    PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+        -c "ALTER DATABASE \"$EVALHUB_DATABASE\" OWNER TO \"$EVALHUB_USER\";"
+    echo " => Done"
+    {{- end }}
 
     exit 0
 {{ (.Files.Glob "files/cm.init-postgres/*").AsConfig | indent 2 }}

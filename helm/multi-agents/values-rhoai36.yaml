@@ -77,6 +77,11 @@ mlflow:
 spiffe:
   enabled: true
 
+# EvalHub (TrustyAI): a single-tenant instance in this namespace, database in the demo PostgreSQL,
+# results in MLflow; the MaaS model comparison runs on demand (values.yaml, evalhub.comparison)
+evalhub:
+  enabled: true
+
 gptoss:
   enabled: false
 

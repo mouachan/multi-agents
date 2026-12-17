@@ -48,6 +48,9 @@ helm lint only logs these failures.
 {{- if and $v.mlflow.mcpRegistry.enabled (not (regexMatch "^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]/[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]$" $v.mlflow.mcpRegistry.name)) -}}
 {{- $errors = append $errors "mlflow.mcpRegistry.name: <reverse-dns namespace>/<slug>, e.g. multi-agents/mcp-gateway (MLflow MCP server name)" -}}
 {{- end -}}
+{{- if and $v.evalhub.enabled (not (and $v.postgresql.enabled $v.secrets.create)) -}}
+{{- $errors = append $errors "evalhub.enabled requires postgresql.enabled and secrets.create: its database lives in the demo PostgreSQL" -}}
+{{- end -}}
 
 {{- /* ---------------------------------------------------------------- operator APIs */}}
 {{- if not (or $v.global.skipApiChecks $v.global.gitops) -}}
@@ -81,6 +84,9 @@ helm lint only logs these failures.
 {{- range $kind := list "MaaSModelRef" "MaaSSubscription" "MaaSAuthPolicy" }}
 {{- $required = append $required (list (printf "maas.opendatahub.io/v1alpha1/%s" $kind) "Models-as-a-Service: DataScienceCluster aigateway.modelsAsAService Managed (models.maas.enabled)") -}}
 {{- end -}}
+{{- end -}}
+{{- if $v.evalhub.enabled -}}
+{{- $required = append $required (list "trustyai.opendatahub.io/v1/EvalHub" "EvalHub: DataScienceCluster component trustyai Managed, OpenShift AI 3.6 (evalhub.enabled)") -}}
 {{- end -}}
 {{- if and $v.spiffe.enabled $v.spiffe.clusterSPIFFEID.create -}}
 {{- $required = append $required (list "spire.spiffe.io/v1alpha1/ClusterSPIFFEID" "Zero Trust Workload Identity Manager and its SpireServer (spiffe.enabled)") -}}
