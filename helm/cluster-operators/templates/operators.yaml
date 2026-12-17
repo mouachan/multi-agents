@@ -3,6 +3,10 @@
 {{- if and (eq $key "rhoai") (hasPrefix "REPLACE" $op.channel) }}
 {{- fail "operators.rhoai.channel is a placeholder: set the Red Hat OpenShift AI channel (e.g. stable-3.6)" }}
 {{- end }}
+{{- $manual := eq ($op.installPlanApproval | default $.Values.defaults.installPlanApproval) "Manual" }}
+{{- if and $manual (or (not $op.approvedCSV) (hasPrefix "REPLACE" (toString $op.approvedCSV))) }}
+{{- fail (printf "operators.%s: installPlanApproval Manual needs approvedCSV (the CSV to install, e.g. from oc get packagemanifest %s)" $key $op.package) }}
+{{- end }}
 {{- if ne $op.namespace "openshift-operators" }}
 ---
 apiVersion: v1
@@ -43,6 +47,9 @@ spec:
   source: {{ $op.source | default $.Values.defaults.source }}
   sourceNamespace: {{ $op.sourceNamespace | default $.Values.defaults.sourceNamespace }}
   installPlanApproval: {{ $op.installPlanApproval | default $.Values.defaults.installPlanApproval }}
+  {{- if $manual }}
+  startingCSV: {{ $op.approvedCSV }}   # first install; upgrades: templates/installplan-approval.yaml
+  {{- end }}
   {{- with $op.config }}
   # Applied by OLM to the operator's Deployment (owned by the CSV: patching it directly is reverted)
   config:

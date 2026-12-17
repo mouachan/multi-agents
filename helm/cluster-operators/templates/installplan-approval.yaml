@@ -1,0 +1,91 @@
+{{- /*
+Operators with installPlanApproval Manual: OLM waits for an approval of every InstallPlan, the
+first install included. This job approves the InstallPlan that installs the operator's
+approvedCSV, and only that one: an upgrade happens when approvedCSV changes in git.
+Sync hook in the Subscriptions' wave: Argo CD counts a Manual Subscription with a pending
+InstallPlan as healthy, and the job ends once each approved CSV has Succeeded.
+*/}}
+{{- $manual := list }}
+{{- range $key, $op := .Values.operators }}
+{{- if and (eq (toString $op.enabled) "true") (eq ($op.installPlanApproval | default $.Values.defaults.installPlanApproval) "Manual") }}
+{{- $manual = append $manual (printf "%s %s %s" $op.namespace $op.subscription $op.approvedCSV) }}
+{{- end }}
+{{- end }}
+{{- if $manual }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: installplan-approval
+  namespace: openshift-operators
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: installplan-approval
+rules:
+- apiGroups: [operators.coreos.com]
+  resources: [installplans]
+  verbs: [get, list, patch]
+- apiGroups: [operators.coreos.com]
+  resources: [subscriptions, clusterserviceversions]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: installplan-approval
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: installplan-approval}
+subjects:
+- {kind: ServiceAccount, name: installplan-approval, namespace: openshift-operators}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: installplan-approval
+  namespace: openshift-operators
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      serviceAccountName: installplan-approval
+      restartPolicy: Never
+      containers:
+      - name: approve
+        image: {{ .Values.cliImage }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -u
+          approve() {  # namespace subscription csv
+            local ns=$1 sub=$2 csv=$3 installed plan
+            for i in $(seq 1 90); do
+              installed=$(oc get subscription "$sub" -n "$ns" -o jsonpath='{.status.installedCSV}' 2>/dev/null)
+              if [ "$installed" = "$csv" ] && [ "$(oc get csv "$csv" -n "$ns" -o jsonpath='{.status.phase}' 2>/dev/null)" = Succeeded ]; then
+                echo "$sub: $csv installed"; return 0
+              fi
+              plan=$(oc get installplan -n "$ns" -o jsonpath='{range .items[?(@.spec.approved==false)]}{.metadata.name}{" "}{.spec.clusterServiceVersionNames}{"\n"}{end}' \
+                | grep -F "\"$csv\"" | head -1 | cut -d' ' -f1)
+              if [ -n "$plan" ]; then
+                oc patch installplan "$plan" -n "$ns" --type=merge -p '{"spec":{"approved":true}}' >/dev/null
+                echo "$sub: InstallPlan $plan approved ($csv)"
+              elif [ -n "$installed" ] && [ "$installed" != "$csv" ] && [ "$i" -ge 6 ]; then
+                echo "$sub: installed $installed, no pending InstallPlan for $csv (upgrade one CSV at a time, from the channel)"; return 0
+              fi
+              sleep 10
+            done
+            echo "$sub: $csv not installed after 15 minutes"; return 1
+          }
+          rc=0
+          {{- range $manual }}
+          approve {{ . }} || rc=1
+          {{- end }}
+          exit $rc
+{{- end }}

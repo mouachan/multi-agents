@@ -14,6 +14,7 @@ cluster:
   domain: REPLACE_WITH_APPS_DOMAIN                 # apps.<cluster>.<base-domain>
   name: REPLACE_WITH_CLUSTER_NAME                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
   rhoaiChannel: ""                                 # e.g. stable-3.6; empty: OpenShift AI not installed
+  rhoaiCSV: ""                                     # CSV to install/keep, e.g. rhods-operator.3.6.0 (Manual approval)
   sandbox: false                                   # OpenShell sandbox (run_python of the claims agent)
   keycloak:
     url: REPLACE_WITH_KEYCLOAK_URL                 # https://<keycloak route>
@@ -40,6 +41,7 @@ apps:
         rhoai:
           enabled: '{{ ne .Values.cluster.rhoaiChannel "" }}'
           channel: '{{ .Values.cluster.rhoaiChannel | default "REPLACE" }}'
+          approvedCSV: '{{ .Values.cluster.rhoaiCSV | default "REPLACE" }}'
         agentSandbox:
           enabled: '{{ .Values.cluster.sandbox }}'
 
