@@ -2,18 +2,20 @@
 
 RHOAI MLflow is multi-tenant: requests are authenticated with the pod's
 ServiceAccount token (Kubernetes RBAC) and scoped to a workspace (= namespace).
+In an OpenShell sandbox (no ServiceAccount volume) the token of the agent's ServiceAccount comes in
+MLFLOW_TRACKING_TOKEN, the service CA in SERVICE_CA_B64 and the workspace in MLFLOW_WORKSPACE.
 """
 import logging
 import os
 from typing import Dict, Optional
 
+from . import service_ca
 from .config import AgentSettings
 
 logger = logging.getLogger(__name__)
 
 SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 SA_NAMESPACE_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
-SERVICE_CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt"
 
 
 def _read(path: str) -> Optional[str]:
@@ -29,14 +31,19 @@ def workspace(settings: AgentSettings) -> str:
 
 
 def ca_bundle() -> Optional[str]:
-    return SERVICE_CA_PATH if os.path.exists(SERVICE_CA_PATH) else None
+    return service_ca.bundle()
+
+
+def token() -> Optional[str]:
+    """The pod's ServiceAccount token (read at each call: it is rotated), else MLFLOW_TRACKING_TOKEN."""
+    return _read(SA_TOKEN_PATH) or os.getenv("MLFLOW_TRACKING_TOKEN") or None
 
 
 def headers(settings: AgentSettings) -> Dict[str, str]:
     h: Dict[str, str] = {}
-    token = _read(SA_TOKEN_PATH)
-    if token:
-        h["Authorization"] = f"Bearer {token}"
+    token_ = token()
+    if token_:
+        h["Authorization"] = f"Bearer {token_}"
     ws = workspace(settings)
     if ws:
         h["X-Mlflow-Workspace"] = ws
@@ -48,9 +55,9 @@ def configure(settings: AgentSettings) -> bool:
     if not settings.mlflow_tracking_uri:
         return False
     os.environ["MLFLOW_TRACKING_URI"] = settings.mlflow_tracking_uri
-    token = _read(SA_TOKEN_PATH)
-    if token:
-        os.environ["MLFLOW_TRACKING_TOKEN"] = token
+    token_ = token()
+    if token_:
+        os.environ["MLFLOW_TRACKING_TOKEN"] = token_
     ca = ca_bundle()
     if ca:
         os.environ.setdefault("MLFLOW_TRACKING_SERVER_CERT_PATH", ca)

@@ -4,6 +4,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class AgentSettings(BaseSettings):
     agent_id: str
     agent_port: int = 8090
+    # Listen address: all interfaces in a pod; in an OpenShell sandbox the gateway forwards the exposed
+    # service to 127.0.0.1:<port>, so the agent listens on loopback only (AGENT_HOST=127.0.0.1)
+    agent_host: str = "0.0.0.0"
     # Public URL advertised in the AgentCard (in-cluster Service URL by default)
     agent_public_url: str = ""
 
@@ -49,7 +52,8 @@ class AgentSettings(BaseSettings):
     prompts_dir: str = "/opt/app-root/prompts"
 
     # SPIFFE (ZTWIM): allowed caller SPIFFE ID paths, comma-separated (active when
-    # SPIFFE_ENDPOINT_SOCKET is set by the SPIFFE CSI driver mount)
+    # SPIFFE_ENDPOINT_SOCKET is set by the SPIFFE CSI driver mount, or SPIFFE_JWKS_URL in an
+    # OpenShell sandbox: spiffe_auth.py)
     spiffe_allowed_ids: str = ""
 
     log_level: str = "INFO"

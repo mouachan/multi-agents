@@ -9,5 +9,7 @@ mlflow-skinny>=3.14,<3.15
 # Traces → MLflow OTLP endpoint (/v1/traces)
 opentelemetry-sdk>=1.33
 opentelemetry-exporter-otlp-proto-http>=1.33
-# SPIFFE workload identity (JWT-SVID) — ZTWIM / SPIRE
+# SPIFFE workload identity (JWT-SVID) — ZTWIM / SPIRE; PyJWT validates JWT-SVIDs against the SPIRE
+# OIDC discovery keys where the Workload API socket is not available (OpenShell sandbox)
 spiffe>=0.3.2,<0.4
+PyJWT[crypto]>=2.8,<3

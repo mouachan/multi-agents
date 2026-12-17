@@ -65,11 +65,12 @@ def create_app(name: str, description: str, profiles: Dict[str, Profile],
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "agent": settings.agent_id, "profiles": list(profiles)}
+        return {"status": "ok", "agent": settings.agent_id, "profiles": list(profiles),
+                "caller_auth": spiffe_auth.mode()}
 
     return app, settings
 
 
 def run(name: str, description: str, profiles: Dict[str, Profile], skills: List[AgentSkill]):
     app, settings = create_app(name, description, profiles, skills)
-    uvicorn.run(app, host="0.0.0.0", port=settings.agent_port)
+    uvicorn.run(app, host=settings.agent_host, port=settings.agent_port)

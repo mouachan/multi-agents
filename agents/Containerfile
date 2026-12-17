@@ -11,6 +11,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY agents/shared/ ./shared/
 COPY agents/${AGENT}/agent.py ./agent.py
+# Prompt files of the chart, the fallback when the MLflow Prompt Registry does not answer. A pod
+# mounts the agent-prompts ConfigMap over them; an OpenShell sandbox has no volumes and uses these.
+COPY helm/multi-agents/files/prompts/agents/ /opt/app-root/prompts/
 
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8090
