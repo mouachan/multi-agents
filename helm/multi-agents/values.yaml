@@ -687,7 +687,7 @@ guardrails:
   enabled: true
   name: multi-agents-guardrails     # NemoGuardrails CR / Service (port 80)
   configId: multi-agents
-  replicas: 2
+  replicas: 3
   # Guaranteed CPU: without it the checks queue up under load (several processings at once)
   resources:
     requests: {cpu: "1", memory: 2Gi}
@@ -708,6 +708,7 @@ guardrails:
     # the classifier threshold below (0.5 in the preconfigured one blocks demo requests)
     configMap: multi-agents-guardrails-injection
     threshold: 0.97
+    maxWindows: 3                 # first 3 x 2500 characters of a text are classified
   # Presidio PII masking (entities replaced by <ENTITY_TYPE>)
   pii:
     # No PERSON: Presidio's English spaCy model is unreliable on French text in both

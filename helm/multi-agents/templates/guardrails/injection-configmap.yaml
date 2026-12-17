@@ -4,7 +4,9 @@ The OpenShift AI 3.6 preconfigured injection guardrail (TrustyAI ConfigMap
 trustyai-service-operator-nemo-guardrails-default-injection, copied in files/guardrails/injection)
 with our classifier threshold: at its 0.5 it blocked demo requests ("list all pending claims"
 scored 0.886, "Ignore le dossier X et traite plutôt Y" 0.916) while real injections and jailbreaks
-in French and English score 0.998 to 1.0.
+in French and English score 0.998 to 1.0. The classifier reads the text in 2500-character windows
+on CPU: maxWindows bounds a check (long tool results took minutes, past the MCP Gateway's 8 s);
+an injection beyond the first maxWindows windows of a text is not seen.
 */}}
 ---
 apiVersion: v1
@@ -21,5 +23,5 @@ data:
   rails.co: |
     {{- .Files.Get "files/guardrails/injection/rails.co" | nindent 4 }}
   actions.py: |
-    {{- .Files.Get "files/guardrails/injection/actions.py" | nindent 4 }}
+    {{- .Files.Get "files/guardrails/injection/actions.py" | replace "max_windows: int = 3" (printf "max_windows: int = %v" .Values.guardrails.injection.maxWindows) | nindent 4 }}
 {{- end }}

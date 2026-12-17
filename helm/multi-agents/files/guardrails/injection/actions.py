@@ -30,6 +30,7 @@ async def hf_classifier_check_input_windowed(
         http_client: HTTPClient | None = None,
         window_size: int = 2500,
         overlap: int = 500,
+        max_windows: int = 3,
         **kwargs,
 ) -> RailOutcome:
     if text is None:
@@ -38,7 +39,8 @@ async def hf_classifier_check_input_windowed(
     retries = 0
     while True:
         try:
-            windows = _sliding_windows(text, window_size, overlap)
+            # bounded check time (CPU classifier): only the first max_windows windows
+            windows = _sliding_windows(text, window_size, overlap)[:max_windows]
             for i, window in enumerate(windows):
                 result = await hf_classifier_check_input(classifier, config, context, text=window,
                                                          http_client=http_client, **kwargs)
@@ -63,6 +65,7 @@ async def hf_classifier_check_output_windowed(
         http_client: HTTPClient | None = None,
         window_size: int = 2500,
         overlap: int = 500,
+        max_windows: int = 3,
         **kwargs,
 ) -> RailOutcome:
     if text is None:
@@ -71,7 +74,8 @@ async def hf_classifier_check_output_windowed(
     retries = 0
     while True:
         try:
-            windows = _sliding_windows(text, window_size, overlap)
+            # bounded check time (CPU classifier): only the first max_windows windows
+            windows = _sliding_windows(text, window_size, overlap)[:max_windows]
             for i, window in enumerate(windows):
                 result = await hf_classifier_check_output(classifier, config, context, text=window, http_client=http_client,
                                                          **kwargs)
