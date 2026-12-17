@@ -7,6 +7,10 @@ metadata:
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
     app: postgresql
+  annotations:
+    # same Argo CD wave as the StatefulSet: a WaitForFirstConsumer claim stays Pending (not
+    # healthy) until its pod exists, so an earlier wave would wait for it forever
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   accessModes:
     - ReadWriteOnce
