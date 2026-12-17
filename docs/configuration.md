@@ -158,6 +158,65 @@ the session's agent. Keywords are the fallback (`ROUTER_ENABLED`, `ROUTER_MIN_SC
 * The backend's prompt files (`files/prompts/backend/`: processing request of each domain, chat
   settings) are not versioned in MLflow.
 
+## Skills (MLflow Skill Registry) and MCP Registry
+
+OpenShift AI 3.6 Technology Previews, synced by the PostSync job `mlflow-registry-sync`
+(`helm/multi-agents/files/mlflow/registry_sync.py`, standard library, mounted from a ConfigMap; its
+logs list the versions and aliases).
+
+* **Skills**: `skills/<name>/SKILL.md` (front matter `name`, `description`), one per decision
+  procedure: `insurance-claim-decision`, `tender-bid-decision`, `postal-complaint-decision`. They are
+  registered as **git sources** (`mlflow.skills.git.url` at `ref`, subpath `skills/<name>`) with the
+  bulk registration of the Skill Registry API and a content digest computed by the job from the same
+  files: an unchanged skill keeps its version, a changed one gets the next; the alias `production`
+  follows the synced version. Consumers pull `skills:/<name>@production` from git (MLflow checks the
+  digest). Argo CD passes its `repoURL` and `targetRevision`; with Helm set `mlflow.skills.git.url`
+  (or `rhoaiCatalog.repository.url`), the job skips the skills otherwise.
+* **MCP Registry**: the MCP Gateway (`multi-agents.mcpGateway.agentUrl`) as the entry
+  `multi-agents/mcp-gateway`, with the tools of `files/catalog/mcp-tools.yaml`, a version per content
+  change (1.0.0, 1.0.1...), the alias `production` and one access endpoint bound to it. It shows as
+  **Registered** in the AI asset endpoints and the playground of the project, and replaces the
+  `gen-ai-aa-mcp-servers` entry with the same URL. The job owns the entry (other endpoints removed).
+* A Role `mlflow-registry-sync` grants get/list/create/update on `skills` and `mcpservers`
+  (`mlflow.kubeflow.org`): the integration ClusterRole only reads them.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `mlflow.skills.enabled` | Register the skills | `false` (`true` in values-rhoai36) |
+| `mlflow.skills.git.url` / `ref` / `path` | Git source of the entries | `""` / `main` / `skills` |
+| `mlflow.skills.alias` / `promoteOnSync` | Alias, moved at every sync | `production` / `true` |
+| `mlflow.mcpRegistry.enabled` | Register the MCP Gateway | `false` (`true` in values-rhoai36) |
+| `mlflow.mcpRegistry.name` / `title` / `alias` | Entry name (`<namespace>/<slug>`), title, alias | `multi-agents/mcp-gateway` / ... / `production` |
+
+## Evaluations (EvalHub)
+
+`evalhub.enabled` deploys an `EvalHub` (`trustyai.opendatahub.io/v1`, `tenancy: single`) in the
+namespace: database `evalhub` in the demo PostgreSQL (Secret `evalhub-db-credentials`, key `db-url`,
+generated once; created by `init-postgres`), results in the MLflow workspace of the namespace through
+the MLflow service URL and the service CA (`evalhub.mlflow.caBundle`). Providers and collections are
+the CRD defaults.
+
+The model comparison (`evalhub.comparison`) is a suspended CronJob, run on demand:
+
+```bash
+oc create job --from=cronjob/evalhub-model-comparison evalhub-model-comparison-$(date +%H%M) -n multi-agents
+oc logs -f job/evalhub-model-comparison-<hhmm> -n multi-agents
+```
+
+It submits one EvalHub job per model of `evalhub.comparison.models` (MaaS gateway URL, key
+`maas-api-key`), LightEval `gsm8k` on 10 problems, into the MLflow experiment
+`maas-model-comparison`, and waits for the results (`jobs.json` of the ConfigMap
+`evalhub-model-comparison` holds the requests).
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `evalhub.enabled` | Deploy EvalHub | `false` (`true` in values-rhoai36) |
+| `evalhub.providers` / `collections` | Built-in providers / collections (empty: CRD defaults) | `[]` |
+| `evalhub.mlflow.trackingUri` / `caBundle` | MLflow URL (empty: `mlflow.trackingUri`), CA ConfigMap | service URL, `openshift-service-ca.crt` |
+| `evalhub.comparison.models` | Models compared | `llama-scout-17b`, `gpt-oss-120b` |
+| `evalhub.comparison.provider` / `benchmark` / `parameters` | Benchmark | `lighteval` / `gsm8k` / `num_examples: 10` |
+| `evalhub.comparison.experiment` | MLflow experiment | `maas-model-comparison` |
+
 ## NeMo Guardrails
 
 **Input rails** (user messages, in order): `mask sensitive data on input` (Presidio), then
@@ -226,4 +285,4 @@ The root span carries `session.id` (the chat session, `<entity>-<id>` for a proc
 
 RoleBinding `mlflow-integration` (ClusterRole `mlflow-operator-mlflow-integration`) gives the backend,
 `prompt-sync` and agent ServiceAccounts access to MLflow; without it exports and prompt loading fail
-with `403`.
+with `403`. The registry sync job has its own Role (above).

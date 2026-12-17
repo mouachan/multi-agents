@@ -75,6 +75,8 @@ RHOAI-3.5-SETUP.md, section 7 (*Upgrades*).
 | `guardrails.*` | enabled | NeMo Guardrails, Presidio entities, GLiNER |
 | `auth.*` | enabled in values-rhoai36 | OpenShift login, access profiles (groups + RBAC) |
 | `mlflow.*`, `observability.*`, `rhoaiCatalog.*` | enabled | traces and prompts, Perses dashboard, AI hub catalog |
+| `mlflow.skills.*`, `mlflow.mcpRegistry.*` | enabled in values-rhoai36 | skills and MCP Gateway in the MLflow registries (3.6 Technology Preview, job `mlflow-registry-sync`) |
+| `evalhub.*` | enabled in values-rhoai36 | EvalHub in this namespace, on-demand MaaS model comparison |
 | `dataInit.reembed` | false | recompute every embedding at the next upgrade (once) |
 | `minio.route.api.enabled` | false | public S3 API route (the buckets are private) |
 

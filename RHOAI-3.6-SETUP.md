@@ -102,7 +102,92 @@ Technology Preview in 3.6, installed as standalone Helm releases (not by the Ope
 The repository still deploys the upstream chart; the move to the productized install and to one
 sandbox per agent is in progress — see [openshell/README.md](openshell/README.md).
 
-## 8. Verify
+## 8. Skill Registry (Technology Preview)
+
+The decision procedures of the three agents are agent skills: `skills/insurance-claim-decision`,
+`skills/tender-bid-decision`, `skills/postal-complaint-decision` (`SKILL.md`, front matter `name` +
+`description`, derived from the agents' prompts and the backend's decision values). After each sync
+the job `mlflow-registry-sync` registers them **from git** with the bulk registration of the Skill
+Registry API (Reference guide, "Skill registration and update endpoints"): source = the repository
+and revision Argo CD deploys, subpath `skills/<name>`, digest computed by the job from the same
+files. The registry reuses the version whose source and digest match, so a sync without change
+creates nothing; a changed `SKILL.md` gets the next version and the alias `production`. The job also
+sets the description (the server never reads the content) and the tag `app=multi-agents`.
+
+Shows: AI hub → **Skills** (dashboard flag `skillRegistry`), versions and the `production` alias of
+each skill; `skills:/insurance-claim-decision@production` resolves to the version of the git
+revision deployed.
+
+```bash
+oc logs job/mlflow-registry-sync -n multi-agents | grep skill     # v<n> (digest ...) @production -> v<n>
+curl -s -H "Authorization: Bearer $(oc whoami -t)" -H "X-MLflow-Workspace: multi-agents" \
+  https://rh-ai.<domain>/mlflow/api/3.0/mlflow/skills | jq '.skills[] | {name, latest_version, aliases}'
+```
+
+Change a `SKILL.md`, push, sync: the log shows a new version and the alias moving to it.
+
+## 9. MLflow MCP Registry (Technology Preview)
+
+The same job registers the MCP Gateway (external URL, the one the agents use) as the MCP Registry
+entry `multi-agents/mcp-gateway`: description listing the servers, the tools of the catalog list,
+version 1.0.0 (a new patch version when the URL, description or tools change), alias `production`
+and one access endpoint bound to it. The 3.6 guides describe how the dashboard reads the registry
+(only active entries with an access endpoint, first endpoint used, an entry with the same URL as a
+config map entry replaces it) but not how to write it: the request shapes are those of the MLflow
+3.17 server of OpenShift AI 3.6 (`/api/3.0/mlflow/mcp-servers`), checked on the cluster.
+
+Shows (flags `mcpRegistry`, `genAiMcpRegistryServers`): in the project `multi-agents`, Gen AI studio →
+AI asset endpoints → MCP servers lists the gateway with Source **Registered** and Version 1.0.0; the
+playground MCP panel shows it in the **Registered** section. The `gen-ai-aa-mcp-servers` entry with
+the same URL no longer appears there (it still does in other projects).
+
+```bash
+oc logs job/mlflow-registry-sync -n multi-agents | grep mcp      # registered v1.0.0 (24 tools), endpoint created
+curl -s -H "Authorization: Bearer $(oc whoami -t)" -H "X-MLflow-Workspace: multi-agents" \
+  https://rh-ai.<domain>/mlflow/api/3.0/mlflow/mcp-servers \
+  | jq '.mcp_servers[] | {name, status, latest_version, endpoints: [.access_endpoints[].url]}'
+```
+
+## 10. EvalHub
+
+EvalHub (TrustyAI operator, `EvalHub` `trustyai.opendatahub.io/v1`) is supported in 3.6 with the
+LightEval and Inspect AI providers; the dashboard's Evaluations page needs `disableLMEval: false`
+(`helm/rhoai`). The chart deploys a per-tenant instance in `multi-agents` (`tenancy: single`: no
+cluster-admin labels, the operator creates the Roles `evalhub-user` / `evalhub-tenant-admin`):
+
+* **Database**: the documented PostgreSQL `db-url` Secret. Simplest path: a database `evalhub` and
+  its user in the demo PostgreSQL (same namespace, created by the `init-postgres` job like the OGX
+  database), password generated once in `evalhub-db-credentials`. The platform database
+  (`rhoai-db`) would need its credentials copied across namespaces.
+* **MLflow**: `MLFLOW_TRACKING_URI` is the in-cluster MLflow service, trusted through
+  `spec.mlflow.tls.caBundle` = the namespace's `openshift-service-ca.crt`. The 3.6 known issue ("All
+  MLflow job submissions fail after EvalHub upgrade": the bundle EvalHub generates lacks the ingress
+  CA, x509 errors on the external MLflow route) therefore does not apply. To use the route instead,
+  reference a ConfigMap holding the ingress CA (`ca-bundle.crt` of
+  `openshift-config-managed/default-ingress-cert`) in `evalhub.mlflow.caBundle` and restart the
+  EvalHub pods (the documented workaround).
+* **Sample evaluation**, on demand: the suspended CronJob `evalhub-model-comparison` submits one job
+  per model (`llama-scout-17b`, `gpt-oss-120b`, through the cluster MaaS gateway with the key in
+  `maas-api-key`), LightEval `gsm8k` on 10 problems, both into the MLflow experiment
+  `maas-model-comparison`, then waits for the scores.
+
+```bash
+oc get evalhub evalhub -n multi-agents -o jsonpath='{.status.phase} {.status.activeProviders}{"\n"}'  # Ready [...]
+oc get pods -n multi-agents -l app=eval-hub
+curl -s -H "Authorization: Bearer $(oc whoami -t)" -H "X-Tenant: multi-agents" \
+  https://$(oc get route evalhub -n multi-agents -o jsonpath='{.spec.host}')/api/v1/evaluations/providers \
+  | jq -r '.items[].resource.id'                                 # lighteval, inspect, ...
+oc create job --from=cronjob/evalhub-model-comparison evalhub-model-comparison-$(date +%H%M) -n multi-agents
+oc logs -f job/evalhub-model-comparison-<hhmm> -n multi-agents  # one line per model: state, score, MLflow link
+oc get jobs -n multi-agents -L trustyai.opendatahub.io/evaluation-phase
+```
+
+Then compare the two runs: Develop & train → Evaluations (project `multi-agents`), select both
+completed runs → **Compare** (embedded MLflow comparison view), or the MLflow experiment
+`maas-model-comparison` of the workspace `multi-agents`. Not used: tool-calling benchmarks
+generated from MCP servers (SDG Hub notebooks that call the tools, including those that write).
+
+## 11. Verify
 
 ```bash
 oc get application -n openshift-gitops                       # all Synced / Healthy
@@ -114,6 +199,8 @@ oc get mcpgatewayextension -n multi-agents \
   -o jsonpath='{.items[0].status.conditions[?(@.type=="GuardrailsResolved")].status}'          # True
 oc get route -n multi-agents | grep guardrails                                                   # nothing
 oc get kuadrant kuadrant -n kuadrant-system -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'
+oc logs job/mlflow-registry-sync -n multi-agents | tail -1                   # Registry sync done: 0 failures
+oc get evalhub evalhub -n multi-agents -o jsonpath='{.status.phase}{"\n"}'  # Ready
 ```
 
 Then validate the business, not HTTP codes: process one case per domain (decision and reasoning),
@@ -121,10 +208,16 @@ a chat with RAG answers, the traces of the processing in MLflow (experiment
 `multi-agent-orchestrator`), and the per-user MaaS usage (`authorized_hits` by `user`, `model`,
 `subscription` in the Prometheus of the cluster).
 
-## 9. Known limitations
+## 12. Known limitations
 
 * OGX playground: the MCP URL is the external gateway; the dashboard's connection check may need
   CORS on the gateway (not verified). Gen AI agent profiles reference MCPServers by name (not
   documented in 3.6, not verified).
 * MaaS guardrails, Loki showback, MCP `spec.gateway` registration: not used (see above).
 * The 3.6 install guide examples still show the v2 DSC fields.
+* Skill and MCP registries (Technology Preview): the MCP Registry write API is not documented in
+  3.6 (shapes taken from the MLflow 3.17 server); skills point to git, so pulling them needs access
+  to the repository.
+* EvalHub: the LightEval parameter `num_examples` and the `id` field of the job benchmarks follow the
+  EvalHub API reference and the dashboard examples; the first run of the comparison was not observed
+  (EvalHub was not deployed when the chart was written).
