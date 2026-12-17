@@ -61,7 +61,12 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   `guardrails/external/nemo`) and annotation `mcp.kuadrant.io/guardrails-ref` on the
   MCPGatewayExtension. The router checks the arguments before the server runs and the text of the
   result before the agent reads it (indirect prompt injection through documents, OCR, RAG chunks),
-  with the `injection` config, `failMode: deny` (NeMo has 2 replicas). Technology Preview.
+  with the `injection` config, `failMode: deny`. Technology Preview. Per server
+  (`mcp.kuadrant.io/guardrails-config-ids` on the registrations of claims, tenders, postal,
+  tracking and rag; none globally): the classifier reads the whole text in sliding windows on CPU,
+  so a whole OCR'd document takes minutes and ocr (and sandbox, generated code) is not checked.
+  A dedicated NeMo server serves the gateway (`multi-agents-tool-guardrails`, 3 replicas, CPU
+  requests) so its checks never queue behind the PII checks; both NeMo servers have CPU requests.
   Each check waits up to 8 s: right after the NeMo pods restart (config change), the first checks
   load the classifier and can time out, so tool calls answer 503 "guardrails check unavailable" for
   a few seconds. Verified: a tool call whose arguments carry an injection gets 403 "blocked by
@@ -69,10 +74,28 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
 * Tool results: the MCP servers still mask personal data themselves (config `multi-agents`).
 * Not used: MaaS `AIGuardrail` (3.6 known issue: every ExternalModel request fails with 401/403).
 
+## 4b. Agents as Agent Sandboxes
+
+OpenShift AI 3.6 deploys agents as Agent Sandboxes (`agents.x-k8s.io/v1beta1` `Sandbox`): the
+**AI hub > Agents > Deployments** page (agent-ops, Developer Preview) lists the sandboxes labelled
+`openshell.ai/managed-by=openshell` and shows their A2A card. With `agents.runtime: sandbox`
+(values-rhoai36.yaml) each domain agent is such a Sandbox, with the same pod (SPIFFE, MLflow,
+prompts), hardened (non-root, no privilege escalation, read-only root filesystem, all capabilities
+dropped, seccomp RuntimeDefault) and a deny-by-default NetworkPolicy: in from the demo namespace
+(backend) and the dashboard namespace (A2A card) on 8090, out to the demo namespace (OGX, NeMo),
+MLflow (8443) and DNS only. The agent never calls the MCP Gateway or the models itself: OGX does.
+The Sandbox controller creates the headless Service `<agent>`: the agent URLs do not change.
+Argo CD waits for the Sandbox `Ready` condition (health check in `gitops/apps/files`).
+
 ## 5. Models-as-a-Service
 
 * Gateway `maas-default-gateway` (openshift-ingress, class `openshift-default`), Route
   `maas-gateway-route` → `https://maas.<domain>`.
+* Concurrency of the payload-processing ExtProc (Praxis, Technology Preview): 8 requests per
+  gateway replica by default, fail closed (500 "ext_proc ... overflow", reported by OGX as a
+  provider error). Three agents processing at once plus an EvalHub run exceed it: the tenant
+  annotation `maas.opendatahub.io/experimental-extproc-max-requests` raises it to 32
+  (`maasGateway.extprocMaxRequests`).
 * After each sync, `maas-governance-check` (namespace `rhoai-db`; openshift-ingress denies egress)
   waits for the gateway and its policies, and requires 401 without a key.
 * Usage metering, both pipelines of 3.6:
@@ -86,6 +109,8 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   * Prometheus (legacy usage dashboard, opt-in in 3.6): Kuadrant `observability.enable`, tenant
     `telemetry.metrics` with organization, user, group and model labels,
     `Config.spec.usageMetricsDashboard`.
+  * The Perses datasource `usage-logs-all` can be created before the LokiStack's CA ConfigMap and
+    stay Degraded ("No datasource found" on the Usage page): `dependency-watchdog` reconciles it.
   * Check: `count_over_time({model=~".+"}[1h])` by `model, user_id, subscription` in the
     `application` tenant of `data-science-usage-logs-lokistack` (redhat-ods-monitoring).
 
