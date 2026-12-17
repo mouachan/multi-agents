@@ -12,6 +12,7 @@ in one Secret per client (files/store-client-secrets.sh).
 {{- if $os.enabled }}
 {{- $clientSecrets = append $clientSecrets $os.dashboardClient.secret }}
 {{- range $os.serviceClients }}{{ $clientSecrets = append $clientSecrets .secret }}{{ end }}
+{{- if $os.automationClient.enabled }}{{ $clientSecrets = append $clientSecrets $os.automationClient.secret }}{{ end }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -39,7 +40,10 @@ data:
   openshell-service-clients.txt: |
     {{- if $os.enabled }}
     {{- range $os.serviceClients }}
-    {{ .clientId }}|{{ .secret }}
+    {{ .clientId }}|{{ .secret }}|user
+    {{- end }}
+    {{- if $os.automationClient.enabled }}
+    {{ $os.automationClient.clientId }}|{{ $os.automationClient.secret }}|admin
     {{- end }}
     {{- end }}
   roles.txt: |

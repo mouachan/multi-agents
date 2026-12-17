@@ -14,7 +14,8 @@
 #   - a password for each user without a key in the credentials Secret (mounted on /existing),
 #     written to /work/new (in memory) for the next container, which stores it;
 #   - with OPENSHELL=true, the OpenShell gateway's realm roles (given to the teams of
-#     /config/openshell-teams.txt, "team|role") and OIDC clients, ensured at every sync; the
+#     /config/openshell-teams.txt, "team|role") and OIDC clients, ensured at every sync (service
+#     clients of /config/openshell-service-clients.txt, "clientId|Secret|user|admin"); the
 #     credentials of its confidential clients are written to /work/clients/<Secret>/ (in memory).
 # Env: KC_URL REALM CLIENT_ID MAPPER_NAME EMAIL_DOMAIN KC_ADMIN_USER KC_ADMIN_PASSWORD
 #      OPENSHELL OS_ADMIN_ROLE OS_USER_ROLE OS_API_CLIENT OS_CLI_CLIENT OS_DASHBOARD_CLIENT
@@ -191,18 +192,20 @@ if [ "${OPENSHELL:-false}" = true ]; then
     -s standardFlowEnabled=true -s serviceAccountsEnabled=false -s 'attributes."pkce.code.challenge.method"=S256' \
     -s 'redirectUris=["http://127.0.0.1/*"]' -s rootUrl= -s baseUrl= -s 'webOrigins=[]')
   audience_mapper "$cli" "$OS_CLI_CLIENT"
-  # workloads: client credentials only, their service account has the user role
-  while IFS='|' read -r c s; do
+  # workloads: client credentials only, their service account has the user role ("clientId|Secret|user"),
+  # or the admin role for the automation client of the reconciler ("clientId|Secret|admin")
+  while IFS='|' read -r c s r; do
     [ -z "$c" ] && continue
-    svc=$(ensure_client "$c" "${COMMON[@]}" -s "name=OpenShell workload $c" -s publicClient=false \
+    if [ "${r:-user}" = admin ]; then role=$OS_ADMIN_ROLE; label="OpenShell automation"; else role=$OS_USER_ROLE; label="OpenShell workload"; fi
+    svc=$(ensure_client "$c" "${COMMON[@]}" -s "name=$label $c" -s publicClient=false \
       -s clientAuthenticatorType=client-secret -s standardFlowEnabled=false -s serviceAccountsEnabled=true)
     audience_mapper "$svc" "$c"
     subject=$(kc get "clients/$svc/service-account-user" -r "$REALM" --fields id | json_field id)
     [ -n "$subject" ] || { echo "client $c: no service account user"; exit 1; }
-    kc add-roles -r "$REALM" --uid "$subject" --rolename "$OS_USER_ROLE"
+    kc add-roles -r "$REALM" --uid "$subject" --rolename "$role"
     store_client "$svc" "$c" "$s"
     printf '%s' "$subject" > "$CLIENTS/$s/subject"
-    echo "client $c: client credentials, role $OS_USER_ROLE, subject $subject"
+    echo "client $c: client credentials, role $role, subject $subject"
   done <<< "$(lines "$STATE/openshell-service-clients.txt")"
 fi
 

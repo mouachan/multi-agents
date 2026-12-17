@@ -29,7 +29,11 @@ Keycloak (Red Hat build of Keycloak) as the single source of roles:
      `openshell-user`), the last three with the audience mapper `openshell-gateway-audience`. The
      confidential clients' credentials are stored in one Secret each (`openshell-dashboard-client`,
      `openshell-sandbox-server-client`: keys `client-id`, `client-secret`, and `subject` for a
-     service client), which their consumers copy (`helm/openshell`, `helm/multi-agents`).
+     service client), which their consumers copy (`helm/openshell`, `helm/multi-agents`). With
+     `openshell.automationClient.enabled` (GitOps: `cluster.sandboxAgents`), also the client
+     `openshell-automation-openshell`: client credentials, service account with `openshell-admin`,
+     Secret `openshell-automation-client`, used by the OpenShell reconciler of `helm/multi-agents`
+     (workspace memberships, the agents' sandboxes).
 2. **OAuth `cluster`**: the Keycloak OpenID provider with the `groups` claim. OpenShift creates the
    user's groups (= roles) at login and keeps the membership in sync with Keycloak, so RBAC, MaaS
    subscriptions and agent profiles (chart `multi-agents`), which name these groups, follow
@@ -55,6 +59,7 @@ oc create secret generic identity-initial-passwords -n keycloak --from-literal=<
 # the passwords
 oc extract secret/keycloak-demo-users -n keycloak --to=-
 # OpenShell: the subject to add as member of the OpenShell workspace used by sandbox-server
+# (done by the reconciler of helm/multi-agents when openshell.automationClient is enabled)
 oc extract secret/openshell-sandbox-server-client -n keycloak --keys=subject --to=-
 ```
 

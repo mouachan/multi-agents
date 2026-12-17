@@ -94,9 +94,10 @@ legacyGroups:
 #     https://<dashboardHost>/oauth2/callback; cliClient: public, PKCE S256, loopback redirect
 #     http://127.0.0.1/* (openshell gateway add / login);
 #   - serviceClients: confidential, client credentials only (a workload calling the gateway, e.g.
-#     sandbox-server of run_python), its service account gets userRole;
+#     sandbox-server of run_python), its service account gets userRole; automationClient: the same
+#     with adminRole (the reconciler of helm/multi-agents);
 #   - audience mapper "openshell-gateway-audience" (apiClient in the access token aud) on the
-#     dashboard, CLI and service clients.
+#     dashboard, CLI, service and automation clients.
 # Client IDs follow the guide's <name>-<gateway namespace>. The secrets of the confidential clients
 # are read from Keycloak at every sync into one Secret each (keys client-id, client-secret, and
 # subject for a service client: the "sub" to add as workspace member), copied by their consumer.
@@ -112,6 +113,13 @@ openshell:
   dashboardClient: {clientId: openshell-dashboard-openshell, secret: openshell-dashboard-client}
   serviceClients:
     - {clientId: openshell-sandbox-server-openshell, secret: openshell-sandbox-server-client}
+  # Automation client: client credentials, its service account gets adminRole (an OpenShell
+  # administrator). Used by the reconciler of helm/multi-agents (workspace memberships, the agents'
+  # sandboxes with agents.runtime=openshell); its Secret holds client-id, client-secret, subject.
+  automationClient:
+    enabled: false
+    clientId: openshell-automation-openshell
+    secret: openshell-automation-client
 
 job:
   backoffLimit: 2
