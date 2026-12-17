@@ -35,6 +35,10 @@ helm lint only logs these failures.
 {{- if and $v.mcpGateway.enabled $v.mcpGateway.external.enabled (not $v.auth.enabled) -}}
 {{- $errors = append $errors "mcpGateway.external.enabled requires auth.enabled: without it the tools would be reachable from outside the cluster without a token" -}}
 {{- end -}}
+{{- $sandbox := $v.mcp.sandbox -}}
+{{- if and $sandbox.enabled (not (or $sandbox.env.OPENSHELL_OIDC_ISSUER $sandbox.env.OPENSHELL_BEARER_TOKEN $sandbox.env.OPENSHELL_TLS_DIR)) -}}
+{{- $errors = append $errors "mcp.sandbox.env.OPENSHELL_OIDC_ISSUER: the Keycloak realm issuer of the OpenShell gateway (https://<keycloak>/realms/<realm>); without it run_python has no identity" -}}
+{{- end -}}
 {{- $registry := $v.mcpGateway.external.registry -}}
 {{- if and $registry.enabled (not $v.mcpGateway.external.enabled) -}}
 {{- $errors = append $errors "mcpGateway.external.registry.enabled requires mcpGateway.external.enabled: its only entry is the external gateway" -}}

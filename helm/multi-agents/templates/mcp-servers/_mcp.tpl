@@ -52,6 +52,11 @@ Usage: include "multi-agents.mcp.env" (dict "root" $ "name" "claims" "cfg" .Valu
 - name: {{ $k }}
   value: {{ $v | quote }}
 {{- end }}
+{{- range $k, $v := .cfg.secretEnv }}
+- name: {{ $k }}
+  valueFrom:
+    secretKeyRef: {name: {{ $v.secret }}, key: {{ $v.key }}}
+{{- end }}
 - name: PORT
   value: "8080"
 - name: PYTHONUNBUFFERED
@@ -71,6 +76,12 @@ Usage: include "multi-agents.catalog.mcpRuntimeMetadata" (dict "root" $ "name" "
       "OGX_ENDPOINT" "OGX endpoint (embeddings, vision)" "OGX_EMBEDDING_MODEL" "Embedding model in OGX"
       "OGX_TIMEOUT" "Timeout of the OGX calls (seconds)" "OGX_VISION_MODEL" "Vision model of the OCR"
       "SANDBOX_MCP_URL" "MCP endpoint of the OpenShell sandbox (run_python)"
+      "OPENSHELL_ENDPOINT" "OpenShell gateway (host:port, HTTPS)" "OPENSHELL_WORKSPACE" "OpenShell workspace of the sandboxes"
+      "OPENSHELL_CA_FILE" "CA of the OpenShell gateway (ca.crt of Secret openshell-sandbox-client)"
+      "OPENSHELL_OIDC_ISSUER" "Keycloak realm issuer of the OpenShell gateway"
+      "OPENSHELL_OIDC_CLIENT_ID" "Keycloak client (client credentials) with the OpenShell user role"
+      "OPENSHELL_OIDC_CLIENT_SECRET" "Secret of that Keycloak client"
+      "SANDBOX_POLICY_FILE" "OpenShell sandbox policy (ConfigMap sandbox-exec-policy)" "SANDBOX_IMAGE" "Image of the sandboxes"
       "GUARDRAILS_ENDPOINT" "NeMo Guardrails: masks the personal data of the tool results"
       "GUARDRAILS_CONFIG_ID" "NeMo Guardrails configuration" "GUARDRAILS_MODEL" "Model of the NeMo LLM rails"
       "LOG_LEVEL" "Log level" "PORT" "Port of the MCP endpoint" "PYTHONUNBUFFERED" "Python logs without buffering" }}

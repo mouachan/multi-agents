@@ -1,0 +1,153 @@
+{{- if and .Values.global.gitops .Values.mcp.sandbox.enabled }}
+{{- /*
+GitOps: sandbox-server calls the OpenShell gateway over HTTPS with an OIDC bearer token (client
+credentials). This hook (Argo CD PreSync) builds Secret openshell-sandbox-client here at every
+sync, so a renewed CA or client secret follows (restart sandbox-server to read a new client
+secret): ca.crt of the gateway PKI (Secret openshell-client-tls of its namespace; its client
+certificate and key are not copied) and the client credentials stored by helm/identity. The copy
+carries no app.kubernetes.io/instance label, so Argo CD never prunes it. The former copy of the
+mTLS bundle (Secret openshell-client-tls here, with a client key) is deleted.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $name := printf "%s-openshell-client" (include "multi-agents.fullname" .) }}
+{{- $gateway := .Values.mcp.sandbox.openshellNamespace }}
+{{- $client := .Values.mcp.sandbox.oidcClient }}
+{{- $hook := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-weight" "-90" "helm.sh/hook-delete-policy" "before-hook-creation" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+{{- range $source := list (list $gateway "openshell-client-tls") (list $client.namespace $client.secret) }}
+---
+# read {{ index $source 1 }} in {{ index $source 0 }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ index $source 0 }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [{{ index $source 1 }}]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ index $source 0 }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}}
+subjects:
+- {kind: ServiceAccount, name: {{ $name }}, namespace: {{ $ns }}}
+{{- end }}
+---
+# write the Secret here, delete the former mTLS copy
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [create]
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [openshell-sandbox-client]
+  verbs: [get, patch, update]
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [openshell-client-tls]
+  verbs: [delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml $hook | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}}
+subjects:
+- {kind: ServiceAccount, name: {{ $name }}, namespace: {{ $ns }}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-85"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ $name }}
+      containers:
+      - name: copy
+        image: {{ .Values.global.cliImage }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          D=/work
+          # namespace, Secret, key: into $D/<key>. On a first install the gateway's PKI hook or the
+          # Keycloak sync (PostSync of the identity application) may still be running: wait
+          wait_extract() {
+            local i
+            for i in $(seq 1 60); do
+              oc extract "secret/$2" -n "$1" --keys="$3" --to="$D" --confirm >/dev/null 2>&1 && [ -s "$D/$3" ] && return 0
+              sleep 10
+            done
+            echo "Secret $2 (key $3) not found in namespace $1"; exit 1
+          }
+          wait_extract {{ $gateway }} openshell-client-tls ca.crt
+          wait_extract {{ $client.namespace }} {{ $client.secret }} client-id
+          wait_extract {{ $client.namespace }} {{ $client.secret }} client-secret
+          files=(--from-file=ca.crt="$D/ca.crt" --from-file=client-id="$D/client-id" --from-file=client-secret="$D/client-secret")
+          # created, or its keys replaced (oc apply would keep a copy of the data in an annotation)
+          if oc get secret openshell-sandbox-client -n {{ $ns }} >/dev/null 2>&1; then
+            oc set data secret/openshell-sandbox-client -n {{ $ns }} "${files[@]}" >/dev/null
+          else
+            oc create secret generic openshell-sandbox-client -n {{ $ns }} "${files[@]}" >/dev/null
+          fi
+          echo "Secret openshell-sandbox-client: CA of {{ $gateway }}, client $(cat "$D/client-id")"
+          # the Role allows delete only: no wait (it would watch the Secret)
+          oc delete secret openshell-client-tls -n {{ $ns }} --ignore-not-found --wait=false
+        volumeMounts:
+        - {name: work, mountPath: /work}
+      volumes:
+      # secrets in flight: memory only
+      - name: work
+        emptyDir: {medium: Memory, sizeLimit: 1Mi}
+{{- end }}

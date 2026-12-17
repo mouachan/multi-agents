@@ -333,14 +333,19 @@ mcp:
         memory: 4Gi
 
   # Code interpreter: run_python executes LLM-generated code in an OpenShell sandbox
-  # (NVIDIA OpenShell, Developer Preview in RHOAI 3.5 — see openshell/README.md).
-  # Prerequisites: Agent Sandbox operator + OpenShell gateway in namespace "openshell",
-  # and the gateway mTLS client bundle copied as Secret <openshell.clientTlsSecret> here.
+  # (OpenShell 0.1.3, Technology Preview in OpenShift AI 3.6 — see openshell/README.md).
+  # Prerequisites: Agent Sandbox operator, the OpenShell gateway in namespace "openshell" with
+  # Keycloak OIDC, and Secret openshell-sandbox-client here (keys ca.crt, client-id,
+  # client-secret). The client's service account must be a member of OPENSHELL_WORKSPACE.
   sandbox:
     enabled: false
-    # Namespace of the OpenShell gateway: with global.gitops a hook copies its mTLS client bundle
-    # (Secret openshell-client-tls) here at each sync
+    # With global.gitops a hook builds Secret openshell-sandbox-client at each sync from the
+    # ca.crt of the gateway PKI (Secret openshell-client-tls of openshellNamespace: the CA only)
+    # and the client credentials stored by helm/identity (oidcClient)
     openshellNamespace: openshell
+    oidcClient:
+      namespace: keycloak
+      secret: openshell-sandbox-server-client   # helm/identity openshell.serviceClients
     replicas: 1
     image:
       repository: sandbox-exec-server
@@ -351,17 +356,24 @@ mcp:
     serviceAccountName: ""
     env:
       LOG_LEVEL: "INFO"
+      # in-cluster gateway Service (HTTPS, its PKI); the Route is for the CLI and the dashboard users
       OPENSHELL_ENDPOINT: "openshell.openshell.svc:8080"
       OPENSHELL_WORKSPACE: "default"
-      OPENSHELL_TLS_DIR: "/etc/openshell/mtls"
+      OPENSHELL_CA_FILE: "/etc/openshell/client/ca.crt"
+      # Keycloak realm issuer, e.g. https://sso.<apps-domain>/realms/sso (GitOps: cluster.keycloak.issuer)
+      OPENSHELL_OIDC_ISSUER: ""
+      OPENSHELL_OIDC_CLIENT_ID: "openshell-sandbox-server-openshell"
       SANDBOX_POLICY_FILE: "/etc/openshell/policy/code-sandbox-policy.yaml"
       SANDBOX_IMAGE: "quay.io/mouachan/multi-agents/code-sandbox:v3.5"
+    # Environment from Secrets: NAME: {secret, key}
+    secretEnv:
+      OPENSHELL_OIDC_CLIENT_SECRET: {secret: openshell-sandbox-client, key: client-secret}
     storage:
-      - path: /etc/openshell/mtls
+      - path: /etc/openshell/client
         source:
           type: Secret
           secret:
-            secretName: openshell-client-tls
+            secretName: openshell-sandbox-client
       - path: /etc/openshell/policy
         source:
           type: ConfigMap

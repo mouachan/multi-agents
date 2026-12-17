@@ -47,7 +47,8 @@ agents:
 mcp:
   useMCPServerCR: true
   # run_python in OpenShell sandboxes (Technology Preview in 3.6) — needs the OpenShell gateway
-  # and the openshell-client-tls Secret in this namespace (see openshell/README.md)
+  # with Keycloak OIDC, the openshell-sandbox-client Secret in this namespace and the Keycloak
+  # issuer in mcp.sandbox.env.OPENSHELL_OIDC_ISSUER (see openshell/README.md)
   sandbox:
     enabled: false   # needs the OpenShell gateway first: openshell/README.md (Technology Preview)
 
