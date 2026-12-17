@@ -820,7 +820,7 @@ gatewayWatchdog:
   maas:
     namespace: openshift-ingress
     gatewayName: maas-default-gateway
-    gatewayClassName: data-science-gateway-class   # deployment/Service <gatewayName>-<gatewayClassName>
+    gatewayClassName: openshift-default   # deployment/Service <gatewayName>-<gatewayClassName> (Route mode, 3.6)
     port: 443
 
 # =============================================================================
