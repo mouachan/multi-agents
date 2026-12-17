@@ -27,6 +27,9 @@ class AgentSettings(BaseSettings):
     # NeMo Guardrails (TrustyAI) — PII masking + input/output rails
     guardrails_endpoint: str = ""
     guardrails_config_id: str = "multi-agents"
+    # NeMo configs run on the user's message before guardrails_config_id, comma-separated (e.g. the
+    # OpenShift AI preconfigured "injection" classifier): the first that blocks ends the check
+    guardrails_input_precheck_config_ids: str = ""
     # NeMo /v1/checks requires a model name (used by LLM-based rails such as self check)
     guardrails_model: str = "llama-scout-17b"
     guardrails_timeout: float = 15.0

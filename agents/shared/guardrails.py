@@ -1,5 +1,7 @@
 """NeMo Guardrails (TrustyAI, RHOAI 3.5) — input/output rails with PII masking.
 
+The user's message first goes through the precheck configs (guardrails_input_precheck_config_ids,
+e.g. the preconfigured "injection" classifier, no LLM call), then through the main config.
 Uses the server's `POST /v1/checks` endpoint (Colang 1.0 configs), which runs the
 rails without generating an LLM answer and returns the processed text:
     request : {"model", "messages": [{"role": "user"|"assistant", "content"}], "guardrails": {"config_id"}}
@@ -55,6 +57,8 @@ class Guardrails:
     def __init__(self, settings: AgentSettings):
         self.endpoint = settings.guardrails_endpoint.rstrip("/")
         self.config_id = settings.guardrails_config_id
+        self.input_precheck_ids = [c.strip() for c in settings.guardrails_input_precheck_config_ids.split(",")
+                                   if c.strip()]
         self.model = settings.guardrails_model
         self.timeout = settings.guardrails_timeout
         self.fail_open = settings.guardrails_fail_open
@@ -64,19 +68,23 @@ class Guardrails:
         return bool(self.endpoint)
 
     async def check_input(self, text: str) -> GuardrailResult:
+        for config_id in self.input_precheck_ids:
+            result = await self._check("user", text, config_id)
+            if not result.allowed:
+                return result
         return await self._check("user", text)
 
     async def check_output(self, text: str) -> GuardrailResult:
         return await self._check("assistant", text)
 
-    async def _check(self, role: str, text: str) -> GuardrailResult:
+    async def _check(self, role: str, text: str, config_id: Optional[str] = None) -> GuardrailResult:
         if not self.enabled or not text:
             return GuardrailResult(True, text, status="skipped")
 
         payload = {
             "model": self.model,
             "messages": [{"role": role, "content": text}],
-            "guardrails": {"config_id": self.config_id},
+            "guardrails": {"config_id": config_id or self.config_id},
         }
         data = None
         for attempt in (1, 2):  # one retry: timeouts and 5xx happen while NeMo or the MaaS warms up
