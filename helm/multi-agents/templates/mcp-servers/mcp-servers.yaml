@@ -61,6 +61,17 @@ spec:
       {{- end }}
   mcp:
     stateless: true
+  # restricted posture (OpenShift AI 3.6): sources allowed to reach the server (values: mcp.ingressFrom)
+  network:
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels: {kubernetes.io/metadata.name: {{ $root.Values.mcp.operatorNamespace }}}
+        podSelector:
+          matchLabels: {app.kubernetes.io/name: mcp-lifecycle-operator, control-plane: controller-manager}
+      - podSelector: {}
+      {{- with $root.Values.mcp.ingressFrom }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
   extraLabels:
     app: {{ $server }}
     component: mcp-server

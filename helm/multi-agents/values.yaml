@@ -187,6 +187,12 @@ mcp:
   # http://<key>-server.<namespace>.svc.cluster.local:8080/mcp (Streamable HTTP; /sse kept for legacy).
   # Note: MCPServer has no imagePullPolicy — bump image tags (or use digests) on rebuilds.
   useMCPServerCR: true
+  # OpenShift AI 3.6 runs the MCP lifecycle operator with the "restricted" NetworkPolicy posture:
+  # each MCPServer's policy denies ingress except from the peers it lists. The operator (protocol
+  # handshake, "Verified") and every pod of this namespace (MCP Gateway, agents, OGX) are always
+  # listed; add other sources here (NetworkPolicyPeer list), e.g. a namespace using the in-cluster URLs.
+  operatorNamespace: redhat-ods-applications
+  ingressFrom: []
 
   # OGX settings injected into every MCP server (OGX_* env vars; model names come from `models:`)
   ogx:
