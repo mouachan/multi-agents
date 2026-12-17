@@ -1,13 +1,13 @@
 # multi-agents Helm chart
 
 Deploys the multi-agent decision platform (insurance claims, construction tenders, postal
-complaints) on **OpenShift 4.20+ with Red Hat OpenShift AI 3.5**: OGX (Responses API, MCP,
+complaints) on **OpenShift 4.20+ with Red Hat OpenShift AI 3.6** (values-rhoai36.yaml): OGX (Responses API, MCP,
 pgvector), Models-as-a-Service (external models), three decoupled A2A agents, seven MCP servers
 behind the MCP Gateway, NeMo Guardrails (PII masking, GLiNER for names), MLflow tracing and
 Prompt Registry, SPIFFE/SPIRE agent identity, OpenShift login with access profiles.
 
-**Full guide (prerequisites, operators, DSC, MaaS gateway, verification):
-[RHOAI-3.5-SETUP.md](../../RHOAI-3.5-SETUP.md).**
+**Full guide: [RHOAI-3.6-SETUP.md](../../RHOAI-3.6-SETUP.md) (GitOps, [gitops/README.md](../../gitops/README.md));
+3.5: [RHOAI-3.5-SETUP.md](../../RHOAI-3.5-SETUP.md).**
 
 ## Prerequisites
 

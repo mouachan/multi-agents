@@ -2,7 +2,7 @@
 
 AI agents that process business cases end to end — read the documents, search the precedents,
 compute, decide — and hand the cases they should not decide alone to a person, with a clear brief.
-Three business domains share the same platform on **Red Hat OpenShift AI 3.5**:
+Three business domains share the same platform on **Red Hat OpenShift AI 3.6**:
 
 | Domain | Case | The agent decides | A person decides when the agent says |
 |---|---|---|---|
@@ -80,9 +80,11 @@ http://localhost:5001. The `data-init` service uploads the PDFs, has the precede
 server, saves their decisions and creates the embeddings (`FORCE_REINIT=true podman compose up
 data-init` to start again).
 
-### OpenShift AI 3.5
+### OpenShift AI 3.6
 
-Operators, MaaS, build and Helm install: [RHOAI-3.5-SETUP.md](RHOAI-3.5-SETUP.md).
+GitOps install (Argo CD, every chart): [gitops/README.md](gitops/README.md); what changed from 3.5,
+known issues and verification: [RHOAI-3.6-SETUP.md](RHOAI-3.6-SETUP.md). Helm install of the demo
+chart alone (3.5 operators guide: [RHOAI-3.5-SETUP.md](RHOAI-3.5-SETUP.md)):
 
 ```bash
 helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-namespace \
@@ -143,7 +145,8 @@ Where to change what, and how to add a tool or a domain: [docs/code-guide.md](do
 * [docs/code-guide.md](docs/code-guide.md) — code layout, conventions, common changes, tests
 * [docs/configuration.md](docs/configuration.md) — models, access profiles, agents, prompts, guardrails, tracing
 * [docs/kaiden.md](docs/kaiden.md) — developers: a coding agent in Kaiden on the platform's models (MaaS) and tools (MCP Gateway)
-* [RHOAI-3.5-SETUP.md](RHOAI-3.5-SETUP.md) — installation on OpenShift AI 3.5, verification, known limitations
+* [RHOAI-3.6-SETUP.md](RHOAI-3.6-SETUP.md) — OpenShift AI 3.6: GitOps install, migration from 3.5, verification, known limitations
+* [RHOAI-3.5-SETUP.md](RHOAI-3.5-SETUP.md) — previous release (3.5, manual install)
 * [docs/troubleshooting.md](docs/troubleshooting.md)
 
 ## Tests

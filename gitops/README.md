@@ -5,12 +5,12 @@ Everything is deployed by Argo CD from Helm charts of this repository. An app of
 
 | Wave | Application | Chart | Content |
 |---|---|---|---|
-| 0 | `cluster-operators` | `helm/cluster-operators` | OLM Subscriptions: Connectivity Link, MCP Gateway, LWS, Kueue, JobSet, ZTWIM, OpenTelemetry, Tempo, Cluster Observability, OpenShift AI (`cluster.rhoaiChannel`) |
-| 1 | `cluster-config` | `helm/cluster-config` | Kuadrant, LWS/JobSet instances, GatewayClass `openshift-default`, user workload monitoring, SPIRE |
-| 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow and the Model Registry (TLS, generated credentials) |
+| 0 | `cluster-operators` | `helm/cluster-operators` | OLM Subscriptions: Connectivity Link 1.5 (with the MCP Gateway), LWS, Kueue, JobSet, ZTWIM, OpenTelemetry, Tempo, Cluster Observability, OpenShift AI (`cluster.rhoaiChannel`). OpenShift AI and RHCL upgrade only when their `approvedCSV` changes (Manual approval) |
+| 1 | `cluster-config` | `helm/cluster-config` | Kuadrant (observability, Authorino TLS), LWS/JobSet instances, GatewayClass `openshift-default`, user workload monitoring, SPIRE, watchdog of the operators that start before a dependency |
+| 1 | `platform-db` | `helm/platform-db` | PostgreSQL of the MaaS, MLflow and the Model Registry, S3 store of the MLflow artifacts (TLS, generated credentials) |
 | 1 | `identity` | `helm/identity` | Keycloak roles of the OpenShift client in the `groups` claim, teams and demo users seeded once, OAuth `claims.groups`, cluster-admin for the role `cluster-admins` |
 | 2 | `openshell` | NVIDIA OpenShell chart (OCI, `ghcr.io/nvidia/openshell`) | OpenShell gateway, Red Hat images (`cluster.sandbox`; Agent Sandbox operator in wave 0) |
-| 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster, `Auth` (dashboard admins = role `cluster-admins`), MaaS gateway, Authorino TLS, MLflow, Model Registry, dashboard |
+| 2 | `rhoai` | `helm/rhoai` | DSCInitialization, DataScienceCluster (v3), `Auth` (dashboard admins = role `cluster-admins`), MaaS gateway (Route mode) and its governance check, MaaS usage metering, MLflow, Model Registry, dashboard |
 | 3 | `multi-agents` | `helm/multi-agents` | The demo (`global.gitops`, groups from Keycloak, MaaS subscriptions, OpenShell client bundle copied when `cluster.sandbox`) |
 
 The root Application also manages Argo CD's own settings (cluster-admin of its controller, health of
@@ -55,6 +55,11 @@ oc extract secret/keycloak-demo-users -n keycloak --to=-
 * Turn on the OpenShell sandbox: `cluster.sandbox: true` (its images are public on quay.io).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
+* Upgrade OpenShift AI or Connectivity Link: their Subscriptions are Manual. Set the next CSV of
+  the channel (`oc get packagemanifest rhods-operator -o yaml`, one version at a time) in
+  `cluster.rhoaiCSV` (root Application) or `operators.rhcl.approvedCSV` (`helm/cluster-operators`);
+  the `installplan-approval` job approves the InstallPlan of that CSV only. Read the release notes
+  first: an operator upgrade cannot be paused or rolled back.
 * Give someone a profile: in Keycloak (realm `sso`, admin console), put the user in a team that has
   the role, or give the team the role (client roles of the OpenShift client); the user gets the
   rights (cluster-admin, agents, MaaS models and quota) at the next login.
