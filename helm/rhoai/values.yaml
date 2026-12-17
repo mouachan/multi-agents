@@ -100,7 +100,12 @@ maasGateway:
 
 mlflow:
   enabled: true
-  storageSize: 10Gi
+  # Artifacts on the platform S3 store (chart platform-db, objectStore); false: a PVC (dev only)
+  objectStore:
+    enabled: true
+    endpoint: https://rhoai-objectstore.rhoai-db.svc:9000
+    artifactsDestination: s3://mlflow/artifacts
+  storageSize: 10Gi                  # PVC when objectStore.enabled is false
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {cpu: "1", memory: 2Gi}

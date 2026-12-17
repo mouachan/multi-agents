@@ -68,4 +68,16 @@ spec:
           }
           put redhat-ai-gateway-infra maas-db-config "DB_CONNECTION_URL=postgresql://${U}:${PW}@${H}/maas_db?sslmode=require"
           put {{ $app }} mlflow-db-credentials "BACKEND_STORE_URI=postgresql://${U}:${PW}@${H}/mlflow_db?sslmode=require"
+          {{- if .Values.mlflow.objectStore.enabled }}
+          # MLflow artifacts on the platform S3 store (chart platform-db); MLflow trusts the service CA
+          okey() { oc get secret rhoai-objectstore-credentials -n {{ $ns }} -o jsonpath="{.data.$1}" | base64 -d; }
+          for i in $(seq 1 30); do oc get secret rhoai-objectstore-credentials -n {{ $ns }} >/dev/null 2>&1 && break; sleep 10; done
+          oc create secret generic mlflow-s3-credentials -n {{ $app }} \
+            --from-literal=AWS_ACCESS_KEY_ID="$(okey MINIO_ROOT_USER)" \
+            --from-literal=AWS_SECRET_ACCESS_KEY="$(okey MINIO_ROOT_PASSWORD)" \
+            --from-literal=AWS_DEFAULT_REGION=us-east-1 \
+            --from-literal=MLFLOW_S3_ENDPOINT_URL={{ .Values.mlflow.objectStore.endpoint }} \
+            --dry-run=client -o yaml | oc apply -f - >/dev/null
+          echo "secret {{ $app }}/mlflow-s3-credentials up to date"
+          {{- end }}
           put {{ .Values.modelRegistry.namespace }} model-registry-db "password=${PW}"

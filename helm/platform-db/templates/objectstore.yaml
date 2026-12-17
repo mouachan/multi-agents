@@ -1,0 +1,139 @@
+{{- if .Values.objectStore.enabled }}
+{{- $ns := .Values.namespace }}
+{{- $o := .Values.objectStore }}
+---
+# Wave 0: the root credentials, generated once and never changed afterwards
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhoai-objectstore-credentials
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      serviceAccountName: rhoai-db-init
+      restartPolicy: Never
+      containers:
+      - name: credentials
+        image: {{ .Values.cliImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          if oc get secret rhoai-objectstore-credentials -n {{ $ns }} >/dev/null 2>&1; then echo "Secret rhoai-objectstore-credentials kept"; exit 0; fi
+          rand() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+          oc create secret generic rhoai-objectstore-credentials -n {{ $ns }} \
+            --from-literal=MINIO_ROOT_USER="platform-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
+            --from-literal=MINIO_ROOT_PASSWORD="$(rand)" >/dev/null
+          echo "Secret rhoai-objectstore-credentials created"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rhoai-objectstore
+  namespace: {{ $ns }}
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: rhoai-objectstore-tls
+spec:
+  selector: {app: rhoai-objectstore}
+  ports: [{name: s3, port: 9000, targetPort: 9000}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rhoai-objectstore-data
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"    # with its Deployment (WaitForFirstConsumer)
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $o.storage.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: {requests: {storage: {{ $o.storage.size }}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rhoai-objectstore
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"    # after the credentials job (wave 0)
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: rhoai-objectstore}}
+  template:
+    metadata:
+      labels: {app: rhoai-objectstore}
+    spec:
+      containers:
+      - name: minio
+        image: {{ $o.image }}
+        command: [/bin/bash, -c]
+        args: ["minio server /data --address :9000 --certs-dir /certs"]
+        envFrom: [{secretRef: {name: rhoai-objectstore-credentials}}]
+        ports: [{name: s3, containerPort: 9000}]
+        readinessProbe:
+          httpGet: {path: /minio/health/ready, port: s3, scheme: HTTPS}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /minio/health/live, port: s3, scheme: HTTPS}
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        resources: {{- toYaml $o.resources | nindent 10 }}
+        volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: tls, mountPath: /certs, readOnly: true}
+      volumes:
+      - {name: data, persistentVolumeClaim: {claimName: rhoai-objectstore-data}}
+      # MinIO reads public.crt / private.key in its certs dir
+      - name: tls
+        secret:
+          secretName: rhoai-objectstore-tls
+          items: [{key: tls.crt, path: public.crt}, {key: tls.key, path: private.key}]
+---
+# After the sync: the buckets, created when missing (mc trusts the service CA)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhoai-objectstore-buckets
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: buckets
+        image: {{ $o.clientImage }}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            mc alias set platform https://rhoai-objectstore.{{ $ns }}.svc:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 && break
+            sleep 10
+          done
+          {{- range $o.buckets }}
+          mc mb --ignore-existing platform/{{ . }}
+          {{- end }}
+        env:
+        - {name: MC_CONFIG_DIR, value: /tmp/.mc}
+        envFrom: [{secretRef: {name: rhoai-objectstore-credentials}}]
+        volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+        - {name: service-ca, mountPath: /tmp/.mc/certs/CAs, readOnly: true}
+      volumes:
+      - {name: tmp, emptyDir: {}}
+      - {name: service-ca, configMap: {name: openshift-service-ca.crt, items: [{key: service-ca.crt, path: service-ca.crt}]}}
+{{- end }}

@@ -43,15 +43,23 @@ metadata:
 spec:
   backendStoreUriFrom: {name: mlflow-db-credentials, key: BACKEND_STORE_URI}
   caBundleConfigMap: {name: openshift-service-ca.crt}
-  artifactsDestination: file:///mlflow/artifacts
-  serveArtifacts: true
   migration: {mode: Automatic}
   replicas: 1
   workers: 1
   serviceAccountName: mlflow-sa
+  {{- if .Values.mlflow.objectStore.enabled }}
+  # Supported production layout (OpenShift AI 3.6 docs): PostgreSQL + S3 artifacts served by MLflow
+  artifactsDestination: {{ .Values.mlflow.objectStore.artifactsDestination }}
+  serveArtifacts: true
+  envFrom: [{secretRef: {name: mlflow-s3-credentials}}]
+  {{- else }}
+  # file:// artifacts on a PVC: development only (serving them is not supported in 3.6)
+  artifactsDestination: file:///mlflow/artifacts
+  serveArtifacts: true
   storage:
     accessModes: [ReadWriteOnce]
     resources: {requests: {storage: {{ .Values.mlflow.storageSize }}}}
+  {{- end }}
   resources: {{- toYaml .Values.mlflow.resources | nindent 4 }}
 {{- end }}
 {{- if .Values.modelRegistry.enabled }}

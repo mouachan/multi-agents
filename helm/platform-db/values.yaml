@@ -20,3 +20,19 @@ storage:
 resources:
   requests: {cpu: 100m, memory: 256Mi}
   limits: {cpu: "1", memory: 1Gi}
+
+# S3 object store of the platform: the MLflow artifacts (OpenShift AI 3.6 docs: serving artifacts
+# from a file:// destination on the MLflow PVC is not supported, S3 is). TLS from the service CA,
+# credentials generated in the cluster once (Secret rhoai-objectstore-credentials).
+objectStore:
+  enabled: true
+  # MinIO community images are no longer published: Chainguard rebuild (same as the demo's MinIO)
+  image: cgr.dev/chainguard/minio:latest-dev@sha256:12706237289ea1df7cf41e84af3251ada57a036838c9b62e7c9a8a76d0092ba5
+  clientImage: cgr.dev/chainguard/minio-client:latest-dev@sha256:799f7e86017c3ee8d00f6372e1ee28dd73453f271d5b306a47af8e8a408a777a
+  buckets: [mlflow]
+  storage:
+    size: 10Gi
+    storageClassName: ""
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
