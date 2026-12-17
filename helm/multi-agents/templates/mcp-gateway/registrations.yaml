@@ -38,7 +38,7 @@ spec:
         - name: {{ $reg.serviceName | default (printf "%s-server" $name) }}
           port: {{ $reg.servicePort | default 8080 }}
 ---
-apiVersion: mcp.kuadrant.io/v1alpha1
+apiVersion: mcp.kuadrant.io/v1
 kind: MCPServerRegistration
 metadata:
   name: {{ $name }}-mcp-server

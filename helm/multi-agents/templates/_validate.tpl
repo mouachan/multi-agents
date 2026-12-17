@@ -59,8 +59,8 @@ helm lint only logs these failures.
 {{- end -}}
 {{- if $v.mcpGateway.enabled -}}
 {{- $required = append $required (list "gateway.networking.k8s.io/v1/Gateway" "Gateway API (OpenShift 4.19+) (mcpGateway.enabled)") -}}
-{{- $required = append $required (list "mcp.kuadrant.io/v1alpha1/MCPGatewayExtension" "MCP Gateway operator (mcp-gateway, channel preview) (mcpGateway.enabled)") -}}
-{{- $required = append $required (list "mcp.kuadrant.io/v1alpha1/MCPServerRegistration" "MCP Gateway operator (mcpGateway.enabled)") -}}
+{{- $required = append $required (list "mcp.kuadrant.io/v1/MCPGatewayExtension" "Red Hat Connectivity Link 1.5+ (MCP Gateway) (mcpGateway.enabled)") -}}
+{{- $required = append $required (list "mcp.kuadrant.io/v1/MCPServerRegistration" "Red Hat Connectivity Link 1.5+ (MCP Gateway) (mcpGateway.enabled)") -}}
 {{- if or $v.auth.enabled $v.mcpGateway.rateLimit.enabled $v.mcpGateway.auth.enabled -}}
 {{- $required = append $required (list "kuadrant.io/v1/AuthPolicy" "Red Hat Connectivity Link (Kuadrant CR in kuadrant-system) (auth.enabled / mcpGateway.auth / mcpGateway.rateLimit)") -}}
 {{- end -}}
