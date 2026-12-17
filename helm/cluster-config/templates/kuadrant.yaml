@@ -95,7 +95,10 @@ spec:
           }
           for i in $(seq 1 30); do [ "$(ready)" = True ] && { echo "Kuadrant ready"; authorino_tls; exit 0; }
             msg=$(oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}')
-            if echo "$msg" | grep -q "restart Kuadrant Operator pod"; then
+            reason=$(oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')
+            # OpenShift AI 3.6 known issue: started before a dependency (MissingDependency), the
+            # operator never re-checks and enforces no policy (fail open)
+            if [ "$reason" = MissingDependency ] || echo "$msg" | grep -q "restart Kuadrant Operator pod"; then
               echo "Kuadrant: $msg -> restarting its operator"
               oc delete pod -n openshift-operators -l control-plane=controller-manager,app=kuadrant --wait=false
               sleep 60

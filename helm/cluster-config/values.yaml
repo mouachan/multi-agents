@@ -38,6 +38,23 @@ kuadrant:
   # the gateway's TLS EnvoyFilter to Authorino only if TLS is already on when it sees the gateway.
   authorinoTls: true
 
+# Operators that check a dependency only when they start, and stay broken when it came later (fresh
+# install, and every cluster restart when their pod comes up first). Every few minutes a CronJob
+# restarts the pods of the one that reports it:
+#   kuadrant       RHCL: Kuadrant Ready=False reason MissingDependency -> no AuthPolicy or rate
+#                  limit enforced, MaaS answers 200 without a key (OpenShift AI 3.6 known issue)
+#   openTelemetry  "Cert-Manager is not available" at startup -> its webhook refuses the OpenShift
+#                  AI monitoring collector (Monitoring CR ReconcileFailed) although cert-manager runs
+dependencyWatchdog:
+  enabled: true
+  schedule: "*/5 * * * *"
+  minPodAgeSeconds: 180          # never restart a pod younger than this (dependencies still starting)
+  kuadrant:
+    operatorNamespace: openshift-operators
+  openTelemetry:
+    enabled: true
+    operatorNamespace: openshift-opentelemetry-operator
+
 # SPIFFE/SPIRE (Zero Trust Workload Identity Manager): JWT-SVIDs of the backend and the A2A agents
 spire:
   enabled: true

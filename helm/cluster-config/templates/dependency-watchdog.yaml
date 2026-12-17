@@ -1,0 +1,96 @@
+{{- if .Values.dependencyWatchdog.enabled }}
+{{- $w := .Values.dependencyWatchdog }}
+{{- $ns := .Values.kuadrant.namespace }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dependency-watchdog
+  namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: dependency-watchdog
+rules:
+- apiGroups: [kuadrant.io]
+  resources: [kuadrants]
+  verbs: [get]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [get, list, delete]
+- apiGroups: [""]
+  resources: [pods/log]
+  verbs: [get]
+- apiGroups: [apiextensions.k8s.io]
+  resources: [customresourcedefinitions]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: dependency-watchdog
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: dependency-watchdog}
+subjects:
+- {kind: ServiceAccount, name: dependency-watchdog, namespace: {{ $ns }}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dependency-watchdog
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $w.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          serviceAccountName: dependency-watchdog
+          restartPolicy: Never
+          containers:
+          - name: watchdog
+            image: {{ .Values.cliImage }}
+            resources:
+              requests: {cpu: 20m, memory: 64Mi}
+              limits: {cpu: 500m, memory: 512Mi}
+            command: [/bin/bash, -c]
+            args:
+            - |
+              set -u
+              # seconds since the oldest matching pod started (empty: no pod)
+              age() { oc get pods -n "$1" -l "$2" -o jsonpath='{.items[0].status.startTime}' 2>/dev/null \
+                | xargs -r -I{} date -d {} +%s | xargs -r -I{} expr "$(date +%s)" - {}; }
+              {{- if $.Values.kuadrant.enabled }}
+              K=$(oc get kuadrant kuadrant -n {{ $ns }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null)
+              SEL=app=kuadrant,control-plane=controller-manager   # without app=kuadrant: Limitador's operator too
+              if [ "$K" = MissingDependency ]; then
+                A=$(age {{ $w.kuadrant.operatorNamespace }} "$SEL")
+                if [ -n "$A" ] && [ "$A" -ge {{ $w.minPodAgeSeconds }} ]; then
+                  echo "Kuadrant MissingDependency (policies not enforced): restarting the RHCL operator"
+                  oc delete pod -n {{ $w.kuadrant.operatorNamespace }} -l "$SEL" --wait=false
+                else
+                  echo "Kuadrant MissingDependency, operator pod started ${A:-?}s ago: next run"
+                fi
+              else
+                echo "Kuadrant: ${K:-no Kuadrant CR}"
+              fi
+              {{- end }}
+              {{- if $w.openTelemetry.enabled }}
+              O={{ $w.openTelemetry.operatorNamespace }}
+              if oc get crd certificates.cert-manager.io >/dev/null 2>&1 \
+                && oc logs -n "$O" -l app.kubernetes.io/name=opentelemetry-operator --tail=-1 2>/dev/null | grep -q "Cert-Manager is not available"; then
+                A=$(age "$O" app.kubernetes.io/name=opentelemetry-operator)
+                if [ -n "$A" ] && [ "$A" -ge {{ $w.minPodAgeSeconds }} ]; then
+                  echo "OpenTelemetry operator started without cert-manager, which is installed: restarting its pods"
+                  oc delete pod -n "$O" --all --wait=false
+                fi
+              else
+                echo "OpenTelemetry operator: cert-manager seen (or not installed)"
+              fi
+              {{- end }}
+{{- end }}
