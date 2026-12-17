@@ -62,6 +62,10 @@ password, key-encryption key and gateway PKI are created in the cluster. One man
 * Turn on OpenShell (Technology Preview): `cluster.sandbox: true` — Agent Sandbox operator,
   gateway, dashboard and `run_python`; images from `registry.redhat.io` (the cluster pull secret).
   Then the workspace membership of `sandbox-server` ([openshell/README.md](../openshell/README.md)).
+* Run the agents in OpenShell sandboxes (Technology Preview, images of a release that has it):
+  `cluster.sandboxAgents: true` with `cluster.sandbox: true` — automation client, reconciler
+  (which also does the membership above), one sandbox and policy per agent
+  ([openshell/README.md](../openshell/README.md#agents-in-openshell-sandboxes)).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
 * Upgrade OpenShift AI or Connectivity Link: their Subscriptions are Manual. Set the next CSV of

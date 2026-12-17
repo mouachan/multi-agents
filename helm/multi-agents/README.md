@@ -70,6 +70,8 @@ RHOAI-3.5-SETUP.md, section 7 (*Upgrades*).
 | `models.maas.*` | enabled | cluster MaaS: subscriptions, quotas, API key (renewed when refused) |
 | `mcp.<server>.enabled`, `mcp.useMCPServerCR` | true | MCP servers, as `MCPServer` CRs |
 | `mcp.sandbox.enabled` | false | `run_python` in OpenShell sandboxes ([openshell/README.md](../../openshell/README.md)) |
+| `agents.runtime` | `deployment` (`sandbox` in values-rhoai36) | the agents as Deployments, Agent Sandboxes, or `openshell`: one OpenShell sandbox and policy per agent |
+| `openshell.reconciler.*` | disabled | OpenShell reconciler (hook + CronJob): workspace members, the agents' sandboxes with `agents.runtime=openshell` ([openshell/README.md](../../openshell/README.md#agents-in-openshell-sandboxes)) |
 | `mcpGateway.*` | enabled | MCP Gateway, its `GatewayClass` when absent |
 | `gatewayWatchdog.*` | MCP gateway on, MaaS gateway off | restarts a gateway stuck after a cluster restart |
 | `guardrails.*` | enabled | NeMo Guardrails, Presidio entities, GLiNER |
