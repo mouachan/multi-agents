@@ -7,6 +7,9 @@ metadata:
     {{- include "multi-agents.labels" . | nindent 4 }}
   name: init-postgres
   namespace: {{ include "multi-agents.namespace" . }}
+  annotations:
+    # the seed data make it larger than the 256 KiB last-applied annotation of a client-side apply
+    argocd.argoproj.io/sync-options: ServerSideApply=true
 data:
   init-pg.sh: |
     #!/bin/bash
