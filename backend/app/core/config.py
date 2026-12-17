@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     tenders_agent_a2a_url: str = ""
     postal_agent_a2a_url: str = ""
     agent_timeout: int = 300          # seconds, for one agent task
+    # Agents in OpenShell sandboxes (app/services/openshell_services.py): their URLs under
+    # openshell_service_domain go to the gateway Service (host:port), whose CA is in the file
+    openshell_service_gateway: str = ""
+    openshell_service_domain: str = ""
+    openshell_service_ca_file: str = ""
 
     def agent_urls(self) -> Dict[str, str]:
         """A2A URL of the agent of each domain."""

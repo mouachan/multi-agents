@@ -53,11 +53,17 @@ class A2AClient:
 
     def __init__(self, timeout: float = 300.0):
         self.timeout = timeout
+        from app.core.config import settings
         from app.core.spiffe import add_a2a_auth
+        from app.services import openshell_services
 
         self._http = httpx.AsyncClient(
             timeout=httpx.Timeout(timeout, connect=10.0),
             event_hooks={"request": [add_a2a_auth]},
+            # agents in OpenShell sandboxes: through the gateway Service (None: default transport)
+            transport=openshell_services.transport(settings.openshell_service_gateway,
+                                                   settings.openshell_service_domain,
+                                                   settings.openshell_service_ca_file),
         )
         self._factory = ClientFactory(ClientConfig(streaming=True, httpx_client=self._http))
         self._clients: Dict[str, Client] = {}
@@ -106,9 +112,10 @@ class A2AClient:
             raise
 
         from app.core import spiffe
+        from app.services.openshell_services import agent_name
 
         start = time.time()
-        agent_host = httpx.URL(base_url).host.split(".")[0]
+        agent_host = agent_name(base_url)
         try:
             card = await self.agent_card(base_url)
         except Exception:

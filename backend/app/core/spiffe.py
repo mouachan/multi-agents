@@ -1,8 +1,9 @@
 """SPIFFE JWT-SVIDs for calls to the A2A agents (Zero Trust Workload Identity Manager).
 
 Active when SPIFFE_ENDPOINT_SOCKET is set (SPIFFE CSI driver mount). For a call to
-http://claims-agent.<ns>.svc..., the audience is "a2a:claims-agent"; tokens are
-cached until shortly before expiry (SPIRE default JWT-SVID TTL: 5 minutes).
+http://claims-agent.<ns>.svc..., or to the OpenShell service URL of the agent's sandbox
+(https://<workspace>--claims-agent.<domain>..., bearer passthrough), the audience is
+"a2a:claims-agent"; tokens are cached until shortly before expiry (SPIRE default JWT-SVID TTL: 5 minutes).
 """
 import asyncio
 import logging
@@ -47,7 +48,9 @@ async def add_a2a_auth(request: httpx.Request) -> None:
     """httpx request hook: Bearer JWT-SVID with audience derived from the agent host."""
     if not enabled():
         return
-    agent = request.url.host.split(".")[0]
+    from app.services.openshell_services import agent_name
+
+    agent = agent_name(str(request.url))
     if not agent.endswith("-agent"):
         return
     try:
