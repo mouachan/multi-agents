@@ -7,7 +7,7 @@ cluster:
   name: <infrastructure-name>                  # oc get infrastructure cluster -o jsonpath='{.status.infrastructureName}'
   rhoaiChannel: ""                             # e.g. stable-3.6; empty until OpenShift AI is wanted
   rhoaiCSV: ""                                 # e.g. rhods-operator.3.6.0: installed, and upgraded only when changed (Manual approval)
-  sandbox: false                               # OpenShell sandbox (Agent Sandbox operator, gateway, run_python)
+  sandbox: false                               # OpenShell, Technology Preview (Agent Sandbox operator, gateway, dashboard, run_python)
   keycloak:
     url: https://<keycloak-route-host>
     realm: sso
