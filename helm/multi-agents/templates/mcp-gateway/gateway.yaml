@@ -19,6 +19,10 @@ metadata:
   annotations:
     # in-cluster only: avoid a LoadBalancer Service that stays <pending> without MetalLB pool
     networking.istio.io/service-type: ClusterIP
+    # Authorino serves gRPC over TLS (cluster-config): odh-model-controller then adds the EnvoyFilter
+    # that makes this gateway call it over TLS (without it every authenticated call ends in 500).
+    # Its gateway-wide AuthPolicy is overridden by the per-listener ones below (never enforced).
+    security.opendatahub.io/authorino-tls-bootstrap: "true"
 spec:
   gatewayClassName: {{ .Values.mcpGateway.gatewayClassName }}
   listeners:
