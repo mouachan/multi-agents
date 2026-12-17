@@ -75,11 +75,19 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   `maas-gateway-route` → `https://maas.<domain>`.
 * After each sync, `maas-governance-check` (namespace `rhoai-db`; openshift-ingress denies egress)
   waits for the gateway and its policies, and requires 401 without a key.
-* Usage metering (Prometheus): Kuadrant `observability.enable`, `MaasTenantConfig default-tenant`
-  telemetry with organization, user, group and model labels, and the legacy usage dashboard
-  (`Config.spec.usageMetricsDashboard`, opt-in in 3.6). The Loki showback (preferred in 3.6) is not
-  configured: it needs the Loki and Cluster Logging operators and an S3 endpoint whose certificate
-  Loki trusts (`usageLogs.storage` has no CA field; the platform store uses the service CA).
+* Usage metering, both pipelines of 3.6:
+  * Loki showback (preferred; the dashboard's **Usage** and per-user **My Usage** pages, which fail
+    with "Loki query_range error: 502" without it): Loki and Cluster Logging operators, DSCI
+    `monitoring.usageLogs` (LokiStack `1x.demo`), tenant `telemetry.logs` with organization and
+    user. Storage: bucket `usage-logs` of the platform MinIO, reached through the reencrypt Route
+    `rhoai-objectstore` (ingress certificate): `usageLogs.storage` has no CA field and Loki only
+    trusts the system CAs, not the service CA of the in-cluster endpoint. The S3 API is therefore
+    reachable from outside the cluster (credentials generated in the cluster).
+  * Prometheus (legacy usage dashboard, opt-in in 3.6): Kuadrant `observability.enable`, tenant
+    `telemetry.metrics` with organization, user, group and model labels,
+    `Config.spec.usageMetricsDashboard`.
+  * Check: `count_over_time({model=~".+"}[1h])` by `model, user_id, subscription` in the
+    `application` tenant of `data-science-usage-logs-lokistack` (redhat-ods-monitoring).
 
 ## 6. MLflow
 
