@@ -1,5 +1,7 @@
 # Health of argoproj.io/Application (off by default since Argo CD 1.8): without it the app of apps
 # does not wait for an Application to be healthy before the next sync wave.
+# Health of MCPServer (no built-in check: Healthy as soon as created): the MCP Gateway HTTPRoutes of
+# the next wave need the Service that the MCP lifecycle operator creates for it.
 spec:
   resourceHealthChecks:
   - group: argoproj.io
@@ -11,5 +13,21 @@ spec:
       if obj.status ~= nil and obj.status.health ~= nil then
         hs.status = obj.status.health.status
         if obj.status.health.message ~= nil then hs.message = obj.status.health.message end
+      end
+      return hs
+  - group: mcp.x-k8s.io
+    kind: MCPServer
+    check: |
+      hs = {status = "Progressing", message = "Waiting for the MCP lifecycle operator"}
+      if obj.status ~= nil and obj.status.conditions ~= nil then
+        for _, c in ipairs(obj.status.conditions) do
+          if c.type == "Accepted" and c.status == "False" then
+            return {status = "Degraded", message = c.message or ""}
+          end
+          if c.type == "Available" then
+            hs.message = c.message or ""
+            if c.status == "True" then hs.status = "Healthy" end
+          end
+        end
       end
       return hs

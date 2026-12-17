@@ -20,6 +20,9 @@ metadata:
     {{- $labels | nindent 4 }}
     app: mcp-gateway
     mcp-server: {{ $name }}
+  annotations:
+    # after the MCPServers (wave 4): the route's backend is the Service their operator creates
+    argocd.argoproj.io/sync-wave: "5"
 spec:
   parentRefs:
     - group: gateway.networking.k8s.io
@@ -47,6 +50,8 @@ metadata:
     {{- $labels | nindent 4 }}
     app: mcp-gateway
     mcp-server: {{ $name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
 spec:
   {{- with $reg.prefix }}
   prefix: {{ . | quote }}
