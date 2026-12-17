@@ -18,7 +18,7 @@ metadata:
     {{- include "multi-agents.labels" . | nindent 4 }}
     component: evalhub
   annotations:
-    argocd.argoproj.io/sync-wave: "2"      # after PostgreSQL (wave 1)
+    argocd.argoproj.io/sync-wave: "3"      # after PostgreSQL (wave 1) and its database job (wave 2)
 spec:
   tenancy: {{ $e.tenancy }}
   replicas: {{ $e.replicas }}

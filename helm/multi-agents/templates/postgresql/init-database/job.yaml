@@ -64,10 +64,6 @@ spec:
               name: helpers
             - mountPath: /tmp
               name: temp
-            {{- if .Values.evalhub.enabled }}
-            - mountPath: /evalhub-secrets
-              name: evalhub-secrets
-            {{- end }}
       dnsPolicy: ClusterFirst
       restartPolicy: OnFailure
       schedulerName: default-scheduler
@@ -86,11 +82,5 @@ spec:
           secret:
             defaultMode: 420
             secretName: {{ .Values.postgresql.auth.existingSecret }}
-        {{- if .Values.evalhub.enabled }}
-        - name: evalhub-secrets
-          secret:
-            defaultMode: 420
-            secretName: {{ .Values.evalhub.database.secret }}
-        {{- end }}
   ttlSecondsAfterFinished: 3600
 {{- end }}

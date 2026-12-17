@@ -1,0 +1,82 @@
+{{- if .Values.evalhub.enabled }}
+---
+# EvalHub's database user and database, before the EvalHub instance (wave 3): it fails to start
+# without them, and Argo CD would wait for its health before the PostSync init-postgres job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: evalhub-db
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+      - name: evalhub-db
+        image: {{ if contains "/" .Values.postgresql.image.repository }}{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}{{ else }}{{ .Values.global.imageRegistry }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}{{ end }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        securityContext: {readOnlyRootFilesystem: true}
+        env:
+        - {name: HOME, value: /tmp}
+        volumeMounts:
+        - {mountPath: /cluster-secrets, name: secrets}
+        - {mountPath: /evalhub-secrets, name: evalhub-secrets}
+        - {mountPath: /tmp, name: temp}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -eu
+          POSTGRESQL_PASSWORD="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.userPasswordKey }})"
+          POSTGRESQL_DATABASE="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.databaseKey }})"
+          POSTGRESQL_USER="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.userNameKey }})"
+          for i in $(seq 1 60); do pg_isready -h postgresql -q && break; sleep 5; done
+
+          # =========================================================================
+          # EvalHub database (OpenShift AI 3.6 EvalHub, Secret evalhub-db-credentials)
+          # =========================================================================
+          # The user owns its database: on PostgreSQL 15 only the owner can create tables in its public
+          # schema. The password follows the Secret on every run (idempotent).
+          EVALHUB_USER="$(cat /evalhub-secrets/user)"
+          EVALHUB_PASSWORD="$(cat /evalhub-secrets/password)"
+          EVALHUB_DATABASE="$(cat /evalhub-secrets/database)"
+          if test -z "$EVALHUB_USER" -o -z "$EVALHUB_PASSWORD" -o -z "$EVALHUB_DATABASE"; then
+              echo ERROR: missing EvalHub database coordinates in Secret {{ .Values.evalhub.database.secret }}
+              exit 1
+          fi
+          if PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+                  -tAc "SELECT 1 FROM pg_roles WHERE rolname='$EVALHUB_USER'" | grep -q 1; then
+              echo "EvalHub user exists, updating its password"
+              PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+                  -c "ALTER ROLE \"$EVALHUB_USER\" WITH LOGIN PASSWORD '$EVALHUB_PASSWORD';"
+          else
+              echo Creating EvalHub user ...
+              PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+                  -c "CREATE ROLE \"$EVALHUB_USER\" WITH LOGIN PASSWORD '$EVALHUB_PASSWORD';"
+          fi
+          if PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+                  -lqt | cut -d \| -f 1 | grep -qw "$EVALHUB_DATABASE"; then
+              echo "EvalHub database exists"
+          else
+              echo Creating EvalHub database ...
+              PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+                  -c "CREATE DATABASE \"$EVALHUB_DATABASE\" OWNER \"$EVALHUB_USER\";"
+          fi
+          PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" --host postgresql -d "$POSTGRESQL_DATABASE" \
+              -c "ALTER DATABASE \"$EVALHUB_DATABASE\" OWNER TO \"$EVALHUB_USER\";"
+          echo " => Done"
+      volumes:
+      - {name: temp, emptyDir: {}}
+      - {name: secrets, secret: {secretName: {{ .Values.postgresql.auth.existingSecret }}}}
+      - {name: evalhub-secrets, secret: {secretName: {{ .Values.evalhub.database.secret }}}}
+{{- end }}
