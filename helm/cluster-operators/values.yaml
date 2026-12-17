@@ -5,8 +5,9 @@
 #                   namespace's existing OperatorGroup (one per namespace)
 #   subscription    the Subscription name: keep the name of an existing one so Argo CD adopts it
 #                   (a second Subscription for the same package breaks OLM resolution)
-# Red Hat Connectivity Link and its Authorino, Limitador and DNS operators come with mcp-gateway
-# (OLM dependency): their Subscriptions carry the generated names below.
+# Red Hat Connectivity Link 1.5 runs Authorino, Limitador, DNS and the MCP Gateway (GA,
+# mcp.kuadrant.io/v1) itself: no Subscription of their own. Its Subscription keeps the name OLM
+# generated when it came as a dependency of the former mcp-gateway preview operator.
 # =============================================================================
 operators:
   # Red Hat OpenShift AI: the channel is set per cluster (stable-3.6 once 3.6 is GA)
@@ -26,10 +27,11 @@ operators:
     operatorGroup: none
     subscription: rhcl-operator-stable-redhat-operators-openshift-marketplace
 
+  # Preview operator of RHCL 1.4 (mcp.kuadrant.io/v1alpha1), replaced by RHCL 1.5: keep it off
   mcpGateway:
-    enabled: true
+    enabled: false
     package: mcp-gateway
-    channel: preview                # MCPGatewayExtension, MCPServerRegistration (mcp.kuadrant.io/v1alpha1)
+    channel: preview
     namespace: openshift-operators
     operatorGroup: none
     subscription: mcp-gateway
