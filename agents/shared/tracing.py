@@ -80,10 +80,11 @@ def _setup(settings: AgentSettings, retries: int) -> bool:
             return False
         headers = mlflow_auth.headers(settings)
         headers["x-mlflow-experiment-id"] = experiment_id
-        # The OTLP receiver is mounted at the server root, not under the UI prefix (/mlflow on RHOAI)
+        # The OTLP receiver is under the tracking URI's prefix (/mlflow on OpenShift AI 3.6;
+        # it was at the server root in 3.5)
         uri = urlsplit(settings.mlflow_tracking_uri)
         exporter = OTLPSpanExporter(
-            endpoint=f"{uri.scheme}://{uri.netloc}/v1/traces",
+            endpoint=f"{uri.scheme}://{uri.netloc}{uri.path.rstrip('/')}/v1/traces",
             headers=headers,
             certificate_file=mlflow_auth.ca_bundle(),
             timeout=30,

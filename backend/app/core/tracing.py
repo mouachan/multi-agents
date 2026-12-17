@@ -128,9 +128,10 @@ def _setup(retries: int) -> bool:
             return False
         _experiment_id = experiment_id
 
-        # The OTLP receiver is mounted at the server root, not under the UI prefix (/mlflow on RHOAI)
+        # The OTLP receiver is under the tracking URI's prefix (/mlflow on OpenShift AI 3.6;
+        # it was at the server root in 3.5)
         uri = urlsplit(settings.mlflow_tracking_uri)
-        endpoint = f"{uri.scheme}://{uri.netloc}/v1/traces"
+        endpoint = f"{uri.scheme}://{uri.netloc}{uri.path.rstrip('/')}/v1/traces"
 
         otlp_headers = mlflow_headers()
         otlp_headers["x-mlflow-experiment-id"] = experiment_id
