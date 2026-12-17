@@ -32,7 +32,7 @@ containers:
     value: {{ join " " .restart | quote }}
   resources:
     requests: {cpu: 50m, memory: 64Mi}
-    limits: {cpu: 200m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 512Mi}
   command:
   - /bin/bash
   - -c

@@ -95,5 +95,5 @@ spec:
               oc rollout status deploy/model-catalog -n "$NS" --timeout=10m
           resources:
             requests: {cpu: 50m, memory: 64Mi}
-            limits: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
 {{- end }}
