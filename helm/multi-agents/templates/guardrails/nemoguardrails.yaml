@@ -20,6 +20,13 @@ spec:
       default: true
       configMaps:
         - {{ .Values.guardrails.name }}-config
+    {{- with .Values.guardrails.injection }}
+    {{- if .enabled }}
+    - name: {{ .configId }}
+      configMaps:
+        - {{ .configMap }}
+    {{- end }}
+    {{- end }}
   env:
     # Rolls the pods when the MaaS key Secret changes: the operator only hashes the config
     # ConfigMap. The minted maas-api-key is handled by its Job (templates/maas/api-key-job.yaml).

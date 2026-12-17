@@ -149,3 +149,8 @@ https://{{ include "multi-agents.mcpGateway.externalHost" . }}/mcp
 {{- include "multi-agents.mcpGateway.url" . -}}
 {{- end -}}
 {{- end -}}
+
+{{/* "true" when the MCP Gateway checks the tool calls with NeMo (guardrails + injection config) */}}
+{{- define "multi-agents.mcpGateway.guardrails" -}}
+{{- if and .Values.mcpGateway.enabled .Values.mcpGateway.guardrails.enabled .Values.guardrails.enabled .Values.guardrails.injection.enabled -}}true{{- end -}}
+{{- end -}}

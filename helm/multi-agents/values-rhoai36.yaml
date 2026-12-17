@@ -4,7 +4,7 @@
 #   decoupled A2A agents · MCP Gateway + MCPServer CRs · NeMo Guardrails (PII masking)
 #   MLflow tracing + Prompt Registry · SPIFFE/SPIRE agent identity (ZTWIM)
 # =============================================================================
-# Secrets are passed at install time — never commit real values (RHOAI-3.5-SETUP.md, section 7):
+# Secrets are passed at install time — never commit real values (gitops/README.md, bootstrap):
 #   helm upgrade --install multi-agents helm/multi-agents -n multi-agents --create-namespace \
 #     -f helm/multi-agents/values-rhoai36.yaml \
 #     --set models.external.host=<external-maas-host> \
@@ -44,10 +44,10 @@ agents:
 
 mcp:
   useMCPServerCR: true
-  # run_python in OpenShell sandboxes (Developer Preview) — needs the OpenShell gateway
+  # run_python in OpenShell sandboxes (Technology Preview in 3.6) — needs the OpenShell gateway
   # and the openshell-client-tls Secret in this namespace (see openshell/README.md)
   sandbox:
-    enabled: false   # needs the OpenShell gateway first: openshell/README.md (Developer Preview)
+    enabled: false   # needs the OpenShell gateway first: openshell/README.md (Technology Preview)
 
 mcpGateway:
   enabled: true
@@ -58,7 +58,8 @@ mcpGateway:
 
 guardrails:
   enabled: true
-  selfCheckInput: true
+  # The OpenShift AI 3.6 injection classifier replaces the LLM self check (values.yaml, injection)
+  selfCheckInput: false
 
 mlflow:
   enabled: true

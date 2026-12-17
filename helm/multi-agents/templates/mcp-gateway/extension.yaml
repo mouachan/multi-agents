@@ -15,6 +15,10 @@ metadata:
   labels:
     {{- include "multi-agents.labels" . | nindent 4 }}
     app: mcp-gateway
+  {{- if include "multi-agents.mcpGateway.guardrails" . }}
+  annotations:
+    mcp.kuadrant.io/guardrails-ref: {{ .Values.mcpGateway.extension.name }}-guardrails
+  {{- end }}
 spec:
   targetRef:
     group: gateway.networking.k8s.io
@@ -27,4 +31,26 @@ spec:
   {{- with .Values.mcpGateway.backendPingIntervalSeconds }}
   backendPingIntervalSeconds: {{ . }}
   {{- end }}
+{{- if include "multi-agents.mcpGateway.guardrails" . }}
+---
+# NeMo server and config of the tool-call checks (wave -1: the controller sets every registration
+# NotReady while the referenced Secret is missing)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.mcpGateway.extension.name }}-guardrails
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    mcp.kuadrant.io/secret: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+type: guardrails/external/nemo
+stringData:
+  config.yaml: |
+    url: {{ include "multi-agents.guardrails.endpoint" . }}
+    configIDs: [{{ .Values.guardrails.injection.configId | quote }}]
+    model: {{ .Values.models.guardrails | quote }}
+    failMode: {{ .Values.mcpGateway.guardrails.failMode }}
+{{- end }}
 {{- end }}
