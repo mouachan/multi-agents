@@ -66,6 +66,10 @@ dependencyWatchdog:
 # SPIFFE/SPIRE (Zero Trust Workload Identity Manager): JWT-SVIDs of the backend and the A2A agents
 spire:
   enabled: true
+  namespace: zero-trust-workload-identity-manager
   country: FR
   organization: demo
   persistenceSize: 1Gi
+  # Namespaces whose pods check JWT-SVIDs against the OIDC keys: multi-agents (agents as pods),
+  # openshell (agents in OpenShell sandboxes)
+  jwksClientNamespaces: [multi-agents, openshell]

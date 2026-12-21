@@ -52,4 +52,29 @@ metadata:
     {{- include "cluster-config.crAnnotations" . | nindent 4 }}
 spec:
   jwtIssuer: https://spire-oidc.{{ $domain }}
+{{- with .Values.spire.jwksClientNamespaces }}
+# ZTWIM 1.2+ (managedNetworkPolicy "true") admits only the ingress routers to the OIDC discovery
+# provider: the agents fetch the JWKS through its Service, so their namespaces are let in here too
+# (NetworkPolicies add up; the operator's ztwim-sys-* policies stay as they are)
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spire-oidc-jwks-clients
+  namespace: {{ $.Values.spire.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spiffe-oidc-discovery-provider
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    {{- range . }}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ . }}
+    {{- end }}
+    ports:
+    - {port: 8443, protocol: TCP}
+{{- end }}
 {{- end }}

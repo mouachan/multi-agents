@@ -5,9 +5,10 @@
 #                   namespace's existing OperatorGroup (one per namespace)
 #   subscription    the Subscription name: keep the name of an existing one so Argo CD adopts it
 #                   (a second Subscription for the same package breaks OLM resolution)
-#   installPlanApproval: Manual + approvedCSV   upgrades only when git says so: the Subscription
-#                   starts at approvedCSV and a job approves the InstallPlan of that CSV only. To
-#                   upgrade, set approvedCSV to the next CSV of the channel (one version at a time)
+#   installPlanApproval: Manual (default) + approvedCSV   upgrades only when git says so: the
+#                   Subscription starts at approvedCSV and a job approves the InstallPlan of that CSV
+#                   only. To upgrade, set approvedCSV to the next CSV of the channel (one version at
+#                   a time: oc get packagemanifest <package> -o yaml)
 # Red Hat Connectivity Link 1.5 runs Authorino, Limitador, DNS and the MCP Gateway (GA,
 # mcp.kuadrant.io/v1) itself: no Subscription of their own. Its Subscription keeps the name OLM
 # generated when it came as a dependency of the former mcp-gateway preview operator.
@@ -61,6 +62,7 @@ operators:
     namespace: openshift-lws-operator
     operatorGroup: own
     subscription: leader-worker-set
+    approvedCSV: leader-worker-set.v1.1.1
 
   kueue:
     enabled: true
@@ -69,6 +71,7 @@ operators:
     namespace: openshift-kueue-operator
     operatorGroup: all
     subscription: kueue-operator
+    approvedCSV: kueue-operator.v1.5.1
 
   jobSet:
     enabled: true
@@ -77,6 +80,7 @@ operators:
     namespace: openshift-jobset-operator
     operatorGroup: own
     subscription: job-set
+    approvedCSV: jobset-operator.v1.0.1
 
   # SPIFFE/SPIRE: never in openshift-operators (the SPIRE controller ignores openshift-* namespaces)
   zeroTrustWorkloadIdentity:
@@ -86,6 +90,7 @@ operators:
     namespace: zero-trust-workload-identity-manager
     operatorGroup: own
     subscription: openshift-zero-trust-workload-identity-manager
+    approvedCSV: zero-trust-workload-identity-manager.v1.2.0
 
   openTelemetry:
     enabled: true
@@ -94,6 +99,7 @@ operators:
     namespace: openshift-opentelemetry-operator
     operatorGroup: all
     subscription: opentelemetry-product
+    approvedCSV: opentelemetry-operator.v0.158.0-202612181007
 
   tempo:
     enabled: true
@@ -102,6 +108,7 @@ operators:
     namespace: openshift-tempo-operator
     operatorGroup: all
     subscription: tempo-product
+    approvedCSV: tempo-operator.v0.22.0-7
 
   clusterObservability:
     enabled: true
@@ -110,6 +117,7 @@ operators:
     namespace: openshift-cluster-observability-operator
     operatorGroup: all
     subscription: cluster-observability-operator
+    approvedCSV: cluster-observability-operator.v1.5.7
 
   # Red Hat build of Agent Sandbox (Sandbox, SandboxTemplate... CRDs) for the OpenShell gateway, a
   # prerequisite the OpenShift AI 3.6 install guide leaves to the administrator. The OpenShell 0.1.3
@@ -123,6 +131,7 @@ operators:
     namespace: agent-sandbox-system
     operatorGroup: all
     subscription: agent-sandbox-operator
+    approvedCSV: agent-sandbox-operator.v0.9.0
 
   # MaaS showback (OpenShift AI 3.6 usage logs): the DSCI usageLogs creates a LokiStack; the docs
   # install the Loki and Cluster Logging operators for usage logs
@@ -134,6 +143,7 @@ operators:
     namespaceLabels: {openshift.io/cluster-monitoring: "true"}
     operatorGroup: all
     subscription: loki-operator
+    approvedCSV: loki-operator.v6.7.2
   clusterLogging:
     enabled: true
     package: cluster-logging
@@ -142,6 +152,7 @@ operators:
     namespaceLabels: {openshift.io/cluster-monitoring: "true"}
     operatorGroup: all
     subscription: cluster-logging
+    approvedCSV: cluster-logging.v6.7.2
 
   # Often installed with the cluster (RHDP sandboxes): enable it only where it is missing
   certManager:
@@ -155,7 +166,10 @@ operators:
 defaults:
   source: redhat-operators
   sourceNamespace: openshift-marketplace
-  installPlanApproval: Automatic
+  # Every operator is pinned: an Automatic upgrade at a cluster start (ZTWIM 1.1.3 -> 1.2.0 added
+  # NetworkPolicies that cut the agents off the SPIRE OIDC keys; COO 1.5.6 -> 1.5.7 an admission
+  # policy that fails the OpenShift AI KServe reconcile) can break the demo without any git change
+  installPlanApproval: Manual
 
 # Image with oc, for the InstallPlan approval job
 cliImage: registry.redhat.io/openshift4/ose-cli:latest

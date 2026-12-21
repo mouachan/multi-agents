@@ -68,11 +68,12 @@ password, key-encryption key and gateway PKI are created in the cluster. One man
   ([openshell/README.md](../openshell/README.md#agents-in-openshell-sandboxes)).
 * Change a cluster-specific value (e.g. turn on OpenShift AI once its channel is known): edit
   `gitops/clusters/<cluster>.yaml` and apply the root Application again (step 3).
-* Upgrade OpenShift AI or Connectivity Link: their Subscriptions are Manual. Set the next CSV of
-  the channel (`oc get packagemanifest rhods-operator -o yaml`, one version at a time) in
-  `cluster.rhoaiCSV` (root Application) or `operators.rhcl.approvedCSV` (`helm/cluster-operators`);
-  the `installplan-approval` job approves the InstallPlan of that CSV only. Read the release notes
-  first: an operator upgrade cannot be paused or rolled back.
+* Upgrade an operator: every Subscription is Manual (an Automatic upgrade at a cluster start
+  broke the agents once). Set the next CSV of the channel (`oc get packagemanifest <package> -o
+  yaml`, one version at a time) in `cluster.rhoaiCSV` (root Application, OpenShift AI) or
+  `operators.<name>.approvedCSV` (`helm/cluster-operators`); the `installplan-approval` job
+  approves the InstallPlan of that CSV only. Read the release notes first: an operator upgrade
+  cannot be paused or rolled back.
 * Give someone a profile: in Keycloak (realm `sso`, admin console), put the user in a team that has
   the role, or give the team the role (client roles of the OpenShift client); the user gets the
   rights (cluster-admin, agents, MaaS models and quota) at the next login.

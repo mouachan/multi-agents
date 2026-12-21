@@ -35,7 +35,7 @@ everything) and let Argo CD deploy it.
 | NeMo Guardrails | `exposeRoute` (default true publishes the server without authentication); preconfigured guardrails; FMS removed; NeMo-driven MCP gateway coupling (`MCPGatewayConfig`) removed | `exposeRoute: false`; injection classifier; gateway-side guardrails |
 | OGX | `ogx.io/v1beta1`, refuses MCP `server_url` on private addresses | agents and playground use the external MCP Gateway URL |
 | OpenShell | Technology Preview (was Developer Preview): Red Hat images, gateway + dashboard Helm releases, OIDC, PostgreSQL | applications `openshell-prereqs`, `openshell`, `openshell-dashboard`; `sandbox-server` with client credentials (section 7) |
-| Upgrades | "cannot be paused or rolled back" | OpenShift AI and RHCL Subscriptions Manual, pinned CSV |
+| Upgrades | "cannot be paused or rolled back" | every operator Subscription Manual, pinned CSV (`helm/cluster-operators`) |
 
 ## 3. Ordering issues handled by the charts
 
@@ -46,6 +46,8 @@ everything) and let Argo CD deploy it.
 | Monitoring CR `ReconcileFailed` ("cert-manager is not available") | OpenTelemetry operator started before cert-manager (every cluster restart) | `dependency-watchdog` deletes its pods |
 | MCP Gateway broker not ready, "context deadline exceeded" | restricted MCPServer NetworkPolicies | `spec.network.ingressFrom` |
 | Jobs OOMKilled | `oc` discovery cache with the 3.6 CRDs > 256Mi | 512Mi for every job running `oc` |
+| Agents answer 401 to the backend ("Rejected JWT-SVID: handshake operation timed out") | ZTWIM 1.2 NetworkPolicies admit only the ingress routers to the SPIRE OIDC discovery provider; the agents read its keys through the Service | NetworkPolicy `spire-oidc-jwks-clients` (`helm/cluster-config`, `spire.jwksClientNamespaces`) |
+| A component breaks after a cluster start without any git change | Automatic operator upgrade at the start (ZTWIM 1.1.3 → 1.2.0, COO 1.5.6 → 1.5.7) | every Subscription Manual with a pinned `approvedCSV` |
 | Argo CD sync stuck or failed | WaitForFirstConsumer claim before its pod; HTTPRoutes before their Services; seed ConfigMap > 256 KiB | waves, MCPServer health check, server-side apply |
 
 Operators that a Deployment patch cannot change (OLM reverts it): restart them by deleting their pods.
@@ -153,7 +155,8 @@ as the Keycloak client `openshell-automation-openshell`, role `openshell-admin`)
 them, and makes `sandbox-server` a member of `default` (no manual step). The backend calls each
 agent at the service URL the gateway prints, `https://agents--<agent>.openshell.localhost:8080`,
 through the gateway Service; the agent checks the backend's JWT-SVID against the SPIRE OIDC keys.
-No cluster-level change is needed. Details, the measured behaviour and the limits:
+The only cluster-level change: the agents' namespaces may reach the SPIRE OIDC keys
+(NetworkPolicy `spire-oidc-jwks-clients`, section 3). Details, the measured behaviour and the limits:
 [openshell/README.md](openshell/README.md#agents-in-openshell-sandboxes).
 
 ## 8. Skill Registry (Technology Preview)
