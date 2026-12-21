@@ -41,6 +41,8 @@ spec:
         secretKeyRef:
           name: {{ include "multi-agents.guardrails.llmKeySecret" . }}
           key: api-key
+    - name: OMP_NUM_THREADS               # PyTorch threads = the CPU limit
+      value: {{ .Values.guardrails.threads | quote }}
 ---
 # Only the pods of this namespace (agents, backend) may reach the NeMo server. NetworkPolicies add
 # up: the operator's own policy (OpenShift AI 3.6) may admit more, hence exposeRoute: false above.
@@ -84,5 +86,8 @@ spec:
       default: true
       configMaps:
         - {{ .Values.guardrails.injection.configMap }}
+  env:
+    - name: OMP_NUM_THREADS               # PyTorch threads = the CPU limit
+      value: {{ $tg.threads | quote }}
 {{- end }}
 {{- end }}

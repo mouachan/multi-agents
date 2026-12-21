@@ -692,6 +692,10 @@ guardrails:
   resources:
     requests: {cpu: "1", memory: 2Gi}
     limits: {cpu: "4", memory: 4Gi}
+  # PyTorch threads (OMP_NUM_THREADS) of the classifiers = the CPU limit. Unset, PyTorch starts one
+  # thread per node core (32 on m5a.8xlarge) and the 4-CPU quota throttles the pod: the injection
+  # check of a short message took 1-10 s instead of ~0.3 s, a 7k-character tool result over 60 s
+  threads: 4
   # Agents: allow the request when NeMo is unreachable (true) or refuse it (false)
   failOpen: true
   # LLM self-check rail on input (jailbreak / off-topic) — adds one LLM call per message.
@@ -769,6 +773,7 @@ mcpGateway:
       resources:
         requests: {cpu: "2", memory: 2Gi}
         limits: {cpu: "4", memory: 4Gi}
+      threads: 4                  # = the CPU limit (see guardrails.threads)
   # Isolated MCP Gateway instance for this namespace (own Gateway + MCPGatewayExtension);
   # the shared mcp-system gateway is not modified. The mcp-gateway controller (mcp-system)
   # deploys the broker in this namespace.
