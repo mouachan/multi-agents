@@ -70,6 +70,8 @@ users:
   - {username: slemeur, teams: [equipe-ops]}
   - {username: fbenoit, teams: [equipe-ops]}
   - {username: jmaury, teams: [equipe-ops]}
+  - {username: slallemand, teams: [equipe-ops]}
+  - {username: gestrem, teams: [equipe-ops]}
   - {username: demo-admin, teams: [equipe-demo-admin]}
   - {username: demo-finance, teams: [equipe-finance]}
   - {username: demo-btp, teams: [equipe-btp]}
