@@ -773,6 +773,15 @@ guardrails:
       # GLiNER also reads the tokenizer of its encoder, microsoft/mdeberta-v3-base, from Hugging
       # Face at start
       storageUri: hf://urchade/gliner_multi_pii-v1:1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d
+      # Runtime template added to the dashboard's library (cluster-wide, applications namespace)
+      runtime:
+        templateName: gliner-runtime-template
+        templateNamespace: redhat-ods-applications
+        displayName: GLiNER ServingRuntime for KServe
+      # Hardware profile of helm/rhoai (hardwareProfiles); resources below stay within its range
+      hardwareProfile:
+        name: cpu-model-serving
+        namespace: redhat-ods-applications
     # Model Registry entry (AI hub > Models), created by a PostSync Job through the registry's
     # route (its Service only admits the routers)
     registry:

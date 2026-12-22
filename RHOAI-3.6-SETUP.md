@@ -90,8 +90,15 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   authentication off, NetworkPolicy: this namespace only) gets the model files from
   `hf://urchade/gliner_multi_pii-v1:<revision>`; NeMo calls its predictor on port 8080 (KServe
   makes that Service headless); the tokenizer of its encoder still comes from
-  Hugging Face at start. A PostSync Job registers it in the Model Registry (AI hub > Models)
-  through the registry route. `guardrails.gliner.serving: deployment` keeps the former Deployment.
+  Hugging Face at start. The runtime is declared like the ones OpenShift AI ships: a Template
+  `gliner-runtime-template` in `redhat-ods-applications` (Settings > Model deployment settings >
+  Serving runtime templates), and the ServingRuntime carries the `opendatahub.io/template-name` /
+  `template-display-name` annotations the dashboard names it with (without them it shows "Unknown
+  Serving Runtime"). The InferenceService uses the hardware profile `cpu-model-serving` of
+  `helm/rhoai` (`hardwareProfiles`); odh-model-controller refuses an InferenceService whose profile
+  does not exist, and fills only the requests and limits it lacks. A PostSync Job registers the
+  model in the Model Registry (AI hub > Models) through the registry route.
+  `guardrails.gliner.serving: deployment` keeps the former Deployment.
 * Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
   spans (HTTP request, each input and output rail, actions, LLM calls) over OTLP gRPC to the
   collector of OpenShift AI's own monitoring (`data-science-collector`, stored in

@@ -10,6 +10,39 @@ only the pods of this namespace may call it.
 */}}
 {{- $ns := include "multi-agents.namespace" . }}
 {{- $g := .Values.guardrails.gliner }}
+{{- $rt := $g.kserve.runtime }}
+{{- $version := $g.image.tag | default .Values.global.imageTag }}
+---
+# Runtime template of the OpenShift AI dashboard (Settings > Model deployment settings > Serving
+# runtime templates), like the runtimes it ships: deployments made from the dashboard can pick it
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: {{ $rt.templateName }}
+  namespace: {{ $rt.templateNamespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    opendatahub.io/dashboard: "true"
+  annotations:
+    description: GLiNER span extraction (names and other personal data in en, fr, de, es, it, pt) for NeMo Guardrails, CPU
+    openshift.io/display-name: {{ $rt.displayName | quote }}
+    openshift.io/provider-display-name: multi-agents
+    opendatahub.io/apiProtocol: REST
+    opendatahub.io/model-type: '["predictive"]'
+    opendatahub.io/modelServingSupport: '["single"]'
+    tags: kserve,servingruntime,gliner,cpu
+objects:
+  - apiVersion: serving.kserve.io/v1alpha1
+    kind: ServingRuntime
+    metadata:
+      name: gliner-runtime
+      labels:
+        opendatahub.io/dashboard: "true"
+      annotations:
+        openshift.io/display-name: {{ $rt.displayName | quote }}
+        opendatahub.io/runtime-version: {{ $version | quote }}
+    spec:
+      {{- include "multi-agents.gliner.runtimeSpec" . | nindent 6 }}
 ---
 apiVersion: serving.kserve.io/v1alpha1
 kind: ServingRuntime
@@ -21,45 +54,16 @@ metadata:
     component: guardrails
     opendatahub.io/dashboard: "true"
   annotations:
-    openshift.io/display-name: GLiNER (CPU)
+    # what the dashboard writes when it deploys from the template: it names the runtime with them
+    openshift.io/display-name: {{ $rt.displayName | quote }}
+    opendatahub.io/template-name: {{ $rt.templateName }}
+    opendatahub.io/template-display-name: {{ $rt.displayName | quote }}
+    opendatahub.io/serving-runtime-scope: global
+    opendatahub.io/runtime-version: {{ $version | quote }}
     opendatahub.io/apiProtocol: REST
     argocd.argoproj.io/sync-wave: "3"
 spec:
-  multiModel: false
-  supportedModelFormats:
-    - name: gliner
-      autoSelect: true
-  containers:
-    - name: kserve-container
-      image: {{ include "multi-agents.image" (dict "root" . "image" $g.image) }}
-      imagePullPolicy: {{ .Values.global.imagePullPolicy }}
-      env:
-        - name: MODEL_NAME                 # the files put there by the storage-initializer
-          value: /mnt/models
-        - name: HF_HOME                    # the encoder's tokenizer, read from Hugging Face at start
-          value: /tmp/hf
-        - name: DEFAULT_LABELS
-          value: {{ join "," $g.entities | quote }}
-        {{- with $g.ignoredWords }}
-        - name: IGNORED_WORDS              # unset = the server's built-in list
-          value: {{ join "," . | quote }}
-        {{- end }}
-        - name: OMP_NUM_THREADS            # PyTorch threads = the CPU limit
-          value: {{ $g.threads | quote }}
-      ports:
-        - containerPort: 8080
-          protocol: TCP
-      startupProbe:
-        httpGet: {path: /health, port: 8080}
-        periodSeconds: 10
-        failureThreshold: 60
-      readinessProbe:
-        httpGet: {path: /health, port: 8080}
-        periodSeconds: 10
-      livenessProbe:
-        httpGet: {path: /health, port: 8080}
-        periodSeconds: 30
-        timeoutSeconds: 5
+  {{- include "multi-agents.gliner.runtimeSpec" . | nindent 2 }}
 ---
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
@@ -73,6 +77,8 @@ metadata:
   annotations:
     openshift.io/display-name: {{ $g.kserve.displayName | quote }}
     serving.kserve.io/deploymentMode: Standard         # RawDeployment's name in OpenShift AI 3.6
+    opendatahub.io/hardware-profile-name: {{ $g.kserve.hardwareProfile.name }}
+    opendatahub.io/hardware-profile-namespace: {{ $g.kserve.hardwareProfile.namespace }}
     security.opendatahub.io/enable-auth: "false"
     # healthy (Argo CD's InferenceService check) before the NeMo config (wave 4) points at it; the
     # former gliner-server is pruned at the end of the sync

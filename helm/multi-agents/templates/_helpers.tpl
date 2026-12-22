@@ -316,6 +316,47 @@ NeMo Guardrails (TrustyAI) — Service <cr-name>:80
 http://{{ .Values.guardrails.name }}.{{ include "multi-agents.namespace" . }}.svc.cluster.local
 {{- end -}}
 
+{{/* ServingRuntime spec of GLiNER, shared by the runtime template of the dashboard and the
+     ServingRuntime of the InferenceService */}}
+{{- define "multi-agents.gliner.runtimeSpec" -}}
+{{- $g := .Values.guardrails.gliner -}}
+multiModel: false
+supportedModelFormats:
+  - name: gliner
+    autoSelect: true
+containers:
+  - name: kserve-container
+    image: {{ include "multi-agents.image" (dict "root" . "image" $g.image) }}
+    imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+    env:
+      - name: MODEL_NAME                 # the files put there by the storage-initializer
+        value: /mnt/models
+      - name: HF_HOME                    # the encoder's tokenizer, read from Hugging Face at start
+        value: /tmp/hf
+      - name: DEFAULT_LABELS
+        value: {{ join "," $g.entities | quote }}
+      {{- with $g.ignoredWords }}
+      - name: IGNORED_WORDS              # unset = the server's built-in list
+        value: {{ join "," . | quote }}
+      {{- end }}
+      - name: OMP_NUM_THREADS            # PyTorch threads = the CPU limit
+        value: {{ $g.threads | quote }}
+    ports:
+      - containerPort: 8080
+        protocol: TCP
+    startupProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 10
+      failureThreshold: 60
+    readinessProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 10
+    livenessProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 30
+      timeoutSeconds: 5
+{{- end -}}
+
 {{/* GLiNER extraction endpoint called by NeMo: the KServe predictor Service or the plain
      Deployment's Service. KServe (OpenShift AI 3.6, Standard mode) makes the predictor Service
      headless: clients reach the pod itself, on the container port (8080), not the Service port 80 */}}

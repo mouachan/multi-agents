@@ -137,6 +137,19 @@ mlflow:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {cpu: "1", memory: 2Gi}
 
+# Hardware profiles of the platform (besides the operator's default-profile), global
+# (applications namespace). visibleIn: workbench, model-serving
+hardwareProfiles:
+  - name: cpu-model-serving
+    displayName: CPU model serving
+    description: >-
+      CPU only, for small models served on CPU (classifiers, entity extraction such as the GLiNER
+      of the guardrails): 4 CPUs and 4 GiB of memory, up to 8 CPUs and 16 GiB.
+    visibleIn: [model-serving]
+    identifiers:
+      - {identifier: cpu, displayName: CPU, resourceType: CPU, minCount: 2, defaultCount: 4, maxCount: 8}
+      - {identifier: memory, displayName: Memory, resourceType: Memory, minCount: 2Gi, defaultCount: 4Gi, maxCount: 16Gi}
+
 modelRegistry:
   enabled: true
   namespace: rhoai-model-registries

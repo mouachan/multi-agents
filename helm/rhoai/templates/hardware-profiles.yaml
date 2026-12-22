@@ -1,0 +1,19 @@
+{{- range .Values.hardwareProfiles }}
+---
+# Hardware profile (OpenShift AI dashboard: Settings > Environment setup > Hardware profiles),
+# selected by a workload through its opendatahub.io/hardware-profile-name annotation
+apiVersion: infrastructure.opendatahub.io/v1
+kind: HardwareProfile
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Values.dsci.applicationsNamespace }}
+  annotations:
+    {{- include "rhoai.crAnnotations" $ | nindent 4 }}
+    opendatahub.io/display-name: {{ .displayName | quote }}
+    opendatahub.io/description: {{ .description | quote }}
+    opendatahub.io/disabled: "false"
+    opendatahub.io/dashboard-feature-visibility: {{ .visibleIn | toJson | quote }}
+spec:
+  identifiers:
+    {{- toYaml .identifiers | nindent 4 }}
+{{- end }}
