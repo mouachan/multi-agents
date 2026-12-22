@@ -324,10 +324,18 @@ multiModel: false
 supportedModelFormats:
   - name: gliner
     autoSelect: true
+# odh-model-controller creates the metrics Service and ServiceMonitor of a deployment from these
+# (OpenShift AI monitoring: Observe & monitor > Metrics > Models)
+annotations:
+  prometheus.kserve.io/port: "8080"
+  prometheus.kserve.io/path: /metrics
 containers:
   - name: kserve-container
     image: {{ include "multi-agents.image" (dict "root" . "image" $g.image) }}
     imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+    command: [python, server.py]
+    # KServe puts the InferenceService name there: the model_name label of the metrics
+    args: ["--served-model-name={{ "{{" }}.Name{{ "}}" }}"]
     env:
       - name: MODEL_NAME                 # the files put there by the storage-initializer
         value: /mnt/models

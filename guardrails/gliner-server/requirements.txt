@@ -5,3 +5,4 @@ transformers>=4.51.3,<5
 protobuf>=4                    # reads the SentencePiece tokenizer of mDeBERTa
 fastapi>=0.115
 uvicorn>=0.30
+prometheus-client>=0.20      # /metrics (OpenShift AI Models dashboard)

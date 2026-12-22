@@ -70,3 +70,22 @@ def test_extract_masks_only_the_names(monkeypatch):
     result = server.extract(server.ExtractRequest(text=text))
     assert [e["value"] for e in result["entities"]] == ["Jean Martin"]
     assert result["tagged_text"] == "Le client [Jean Martin](person) demande à rembourser l'assuré."
+
+
+@pytest.mark.parametrize("value", ["Arrhenius", "Navier-Stokes", "l'équation de Navier-Stokes"[15:], "Hartree-Fock"])
+def test_laws_named_after_scientists_are_not_names(value):
+    assert not is_name(value, "person")
+
+
+def test_extractions_are_counted_under_the_dashboard_metric_names(monkeypatch):
+    from prometheus_client import generate_latest
+
+    class Model:
+        def inference(self, chunks, labels, threshold, flat_ner):
+            return [[] for _ in chunks]
+    monkeypatch.setattr(server, "model", Model())
+    server.extract(server.ExtractRequest(text="Bonjour"))
+    metrics = generate_latest().decode()
+    assert 'vllm:request_success_total{finished_reason="stop",model_name="gliner"}' in metrics
+    assert 'vllm:e2e_request_latency_seconds_count{model_name="gliner"}' in metrics
+    assert 'vllm:num_requests_running{model_name="gliner"} 0.0' in metrics

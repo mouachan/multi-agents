@@ -9,6 +9,9 @@ with the API that nemoguardrails/library/gliner expects:
                    -> {"entities": [{"value", "suggested_label", "start_position", "end_position", "score"}],
                        "total_entities", "tagged_text"}
     GET  /health      503 until the model is loaded
+    GET  /metrics     Prometheus metrics, under the vLLM names the Models dashboard of OpenShift AI reads
+                      (requests running, waiting and finished, end-to-end latency; label model_name, the
+                      --served-model-name KServe passes): the token panels stay empty, this is no LLM
 
 NeMo replaces each entity by its label in capitals: "person" -> [PERSON]. The text is read in
 overlapping chunks of CHUNK_CHARS characters, all in one batch (the model reads up to 384 words; NeMo's
@@ -18,14 +21,18 @@ is returned, and of two overlapping spans the best scored is kept.
 The model also takes roles and common words for people ("le client", "the insured", "a person", even
 the verb "rembourser"): such spans are dropped (is_name).
 """
+import argparse
 import logging
 import os
 import re
+import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from prometheus_client import Counter, Gauge, Histogram, make_asgi_app
 from pydantic import BaseModel
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -48,7 +55,12 @@ DEFAULT_IGNORED_WORDS = (
     # roles of a public tender (the tender data has a "maitre_ouvrage" field), written with a capital
     "maître d'ouvrage,maître d’ouvrage,maitre d'ouvrage,maitre d’ouvrage,maître d ouvrage,maitre d ouvrage,"
     "maître d'œuvre,maître d’œuvre,maitre d'oeuvre,maître d œuvre,maitre d oeuvre,acheteur,acheteuse,acheteurs,"
-    "buyer,buyers,pouvoir adjudicateur,contracting authority,titulaire,soumissionnaire,soumissionnaires")
+    "buyer,buyers,pouvoir adjudicateur,contracting authority,titulaire,soumissionnaire,soumissionnaires,"
+    # laws, equations and methods named after scientists (the science agent's questions)
+    "navier-stokes,navier stokes,reynolds,arrhenius,eyring,schrödinger,schrodinger,hartree-fock,"
+    "born-oppenheimer,kohn-sham,boltzmann,maxwell-boltzmann,planck,avogadro,coulomb,lennard-jones,"
+    "michaelis-menten,hückel,huckel,hammond,marcus,fourier,laplace,euler,lagrange,newton,stokes,"
+    "nusselt,prandtl,fick,henry,raoult,hess,gibbs,helmholtz,debye-hückel,debye,pauli,heisenberg")
 # Articles and determiners before a role: "le client", "l'assuré", "the insured", "votre conseiller"
 DETERMINERS = {"le", "la", "l", "les", "un", "une", "du", "de", "des", "the", "a", "an", "this", "that",
                "ce", "cet", "cette", "mon", "ma", "mes", "notre", "votre", "leur"}
@@ -64,6 +76,15 @@ def ignored_words(value: str) -> Set[str]:
 IGNORED_WORDS = ignored_words(os.getenv("IGNORED_WORDS") or DEFAULT_IGNORED_WORDS)
 
 model = None
+SERVED_MODEL_NAME = os.getenv("SERVED_MODEL_NAME", "gliner")
+# One extraction at a time: PyTorch already uses every CPU of the pod (OMP_NUM_THREADS), two at
+# once would only throttle each other; the others wait (vllm:num_requests_waiting)
+_inference = threading.Lock()
+RUNNING = Gauge("vllm:num_requests_running", "Extractions running", ["model_name"])
+WAITING = Gauge("vllm:num_requests_waiting", "Extractions waiting for the model", ["model_name"])
+FINISHED = Counter("vllm:request_success", "Extractions finished", ["model_name", "finished_reason"])
+LATENCY = Histogram("vllm:e2e_request_latency_seconds", "Extraction time, waiting included", ["model_name"],
+                    buckets=(0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0))
 
 
 class ExtractRequest(BaseModel):
@@ -86,6 +107,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="GLiNER PII server", lifespan=lifespan)
+app.mount("/metrics", make_asgi_app())
 
 
 @app.get("/health")
@@ -99,6 +121,24 @@ def health():
 def extract(request: ExtractRequest) -> Dict[str, Any]:
     if model is None:
         raise HTTPException(status_code=503, detail="The model is loading")
+    started = time.monotonic()
+    WAITING.labels(SERVED_MODEL_NAME).inc()
+    with _inference:
+        WAITING.labels(SERVED_MODEL_NAME).dec()
+        RUNNING.labels(SERVED_MODEL_NAME).inc()
+        try:
+            result = _extract(request)
+            FINISHED.labels(SERVED_MODEL_NAME, "stop").inc()
+            return result
+        except Exception:
+            FINISHED.labels(SERVED_MODEL_NAME, "error").inc()
+            raise
+        finally:
+            RUNNING.labels(SERVED_MODEL_NAME).dec()
+            LATENCY.labels(SERVED_MODEL_NAME).observe(time.monotonic() - started)
+
+
+def _extract(request: ExtractRequest) -> Dict[str, Any]:
     labels = request.labels or DEFAULT_LABELS
     pieces = list(chunks(request.text, max(request.chunk_length, CHUNK_CHARS), request.overlap))
     results = model.inference([chunk for _, chunk in pieces], labels, threshold=request.threshold,
@@ -160,4 +200,8 @@ def tagged(text: str, entities: List[Dict[str, Any]]) -> str:
 
 if __name__ == "__main__":
     import uvicorn
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--served-model-name", default=SERVED_MODEL_NAME,
+                        help="label model_name of the metrics (KServe: the InferenceService name)")
+    SERVED_MODEL_NAME = parser.parse_args().served_model_name
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8080")))
