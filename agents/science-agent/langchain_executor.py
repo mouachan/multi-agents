@@ -75,7 +75,13 @@ ANNOUNCED = re.compile(r"\b(I will now|I'll now|I will (?:try|run|call|use|compu
                        r"je (?:vous )?propose (?:une|la) leçon|je relance|nous allons (?:essayer|relancer|utiliser|proposer)|"
                        r"essayons|commençons|je vais commencer|let's (?:try|start|use|run))\b", re.I)
 ACT_NOW = "Do it now: make the tool call you just announced, in this turn, instead of describing it."
-ANNOUNCED_RETRIES = 2
+# The rule "after a correction, propose a lesson" does not depend on the model's discipline: a
+# calculation that did not converge, corrected by one that did, and no propose_lesson call
+PROPOSE_NOW = ("A calculation that did not converge was corrected in this answer and no lesson was proposed: "
+               "call propose_lesson now (short title, one-sentence rule, evidence with the values), then tell the "
+               "user that a person must validate it.")
+BARRIER_TOOL = "compute_reaction_barrier"
+ANNOUNCED_RETRIES = 3
 
 # First in the system prompt: Llama skipped them at its end
 LESSONS_RULE = ("VALIDATED LESSONS (learnt from earlier mistakes, approved by a person). They take precedence: "
@@ -264,6 +270,7 @@ class LangChainExecutor(AgentExecutor):
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": MAX_STEPS}
         request = HumanMessage(message)
         arguments: Dict[str, Any] = {}               # of each tool call, shown with its result
+        converged: List[bool] = []                   # of the barrier calculations of this answer
         for attempt in range(1 + ANNOUNCED_RETRIES):
             final_text = ""
             async for mode, data in agent.astream({"messages": [request]}, config, stream_mode=["messages", "updates"]):
@@ -294,12 +301,21 @@ class LangChainExecutor(AgentExecutor):
                                                    output, error)
                             if msg.name == PROPOSE_TOOL and not error:
                                 lessons_proposed += _proposed(output)
+                            if msg.name == BARRIER_TOOL and not error:
+                                converged.append(_converged(output))
             if final_text:
                 texts.append(final_text)
-            if not (tools and final_text and ANNOUNCED.search(final_text)) or attempt == ANNOUNCED_RETRIES:
+            corrected = False in converged and True in converged[converged.index(False):]
+            if attempt == ANNOUNCED_RETRIES:
                 break
-            logger.info("The model announced a tool call without making it: continuing the run")
-            request = HumanMessage(ACT_NOW)
+            if corrected and not lessons_proposed and any(t.name == PROPOSE_TOOL for t in tools):
+                logger.info("A corrected calculation without a lesson: asking for it")
+                request = HumanMessage(PROPOSE_NOW)
+            elif tools and final_text and ANNOUNCED.search(final_text):
+                logger.info("The model announced a tool call without making it: continuing the run")
+                request = HumanMessage(ACT_NOW)
+            else:
+                break
         await answer.finish("\n\n".join(texts))
         return {"streamed_output": answer.text, "guardrails_output": answer.verdict, "tool_calls": tool_calls,
                 "usage": usage, "lessons_proposed": lessons_proposed}
@@ -337,6 +353,14 @@ def _text(content: Any) -> str:
     if isinstance(content, list):
         return "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
     return str(content or "")
+
+
+def _converged(output: str) -> bool:
+    """Whether a compute_reaction_barrier result converged (False when unreadable)."""
+    try:
+        return bool(json.loads(output).get("converged"))
+    except (ValueError, AttributeError):
+        return False
 
 
 def _proposed(output: str) -> List[Dict[str, Any]]:

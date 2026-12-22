@@ -161,11 +161,14 @@ async def test_an_announced_tool_call_is_made(executor, monkeypatch):
         AIMessage(content="The calculation did not converge. I will now try the scan method."),
         call("compute_reaction_barrier", 2, reaction="HCN->HNC", method="scan"),
         AIMessage(content="With scan: 46.65 kcal/mol."),
+        call("propose_lesson", 3, title=LESSON["title"], lesson="Use scan.", evidence="neb 100 steps"),   # the guard
+        AIMessage(content="Lesson proposed."),
     ])
     monkeypatch.setattr(executor, "_model", lambda key: model)
     calls = []
     result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools(calls), "k", "session-4")
-    assert calls == [("compute_reaction_barrier", "neb"), ("compute_reaction_barrier", "scan")]
+    assert calls == [("compute_reaction_barrier", "neb"), ("compute_reaction_barrier", "scan"),
+                     ("propose_lesson", LESSON["title"])]
     assert "did not converge" in result["streamed_output"] and "46.65" in result["streamed_output"]
 
 
@@ -182,10 +185,10 @@ async def test_an_announced_lesson_is_proposed(executor, monkeypatch):
 
 
 async def test_announcements_are_continued_a_bounded_number_of_times(executor, monkeypatch):
-    model = ScriptedModel(replies=[AIMessage(content="I will now try the scan method.")] * 3)
+    model = ScriptedModel(replies=[AIMessage(content="I will now try the scan method.")] * 4)
     monkeypatch.setattr(executor, "_model", lambda key: model)
     result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools([]), "k", "session-5")
-    assert len(model.sent) == 3 and result["streamed_output"]
+    assert len(model.sent) == 4 and result["streamed_output"]
 
 
 def test_lessons_are_put_first_in_the_instructions():
@@ -200,3 +203,26 @@ def test_french_announcements_are_recognized():
                  "Je propose une leçon pour éviter cette erreur.", "Let's try the scan method."):
         assert ANNOUNCED.search(text), text
     assert not ANNOUNCED.search("La barrière est de 46,65 kcal/mol (méthode scan).")
+
+
+async def test_a_corrected_calculation_without_a_lesson_gets_one(executor, monkeypatch):
+    model = ScriptedModel(replies=[
+        call("compute_reaction_barrier", 1, reaction="HCN->HNC", method="neb"),
+        call("compute_reaction_barrier", 2, reaction="HCN->HNC", method="scan"),
+        AIMessage(content="NEB did not converge; scan: 46.65 kcal/mol. A lesson has been proposed."),
+        call("propose_lesson", 3, title=LESSON["title"], lesson="Use scan.", evidence="neb 100 steps"),
+        AIMessage(content="Lesson proposed: a person must validate it."),
+    ])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    calls = []
+    result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools(calls), "k", "session-7")
+    assert [c[0] for c in calls] == ["compute_reaction_barrier", "compute_reaction_barrier", "propose_lesson"]
+    assert len(result["lessons_proposed"]) == 1
+
+
+async def test_a_converged_first_calculation_needs_no_lesson(executor, monkeypatch):
+    model = ScriptedModel(replies=[call("compute_reaction_barrier", 1, reaction="HCN->HNC", method="scan"),
+                                   AIMessage(content="Scan: 46.65 kcal/mol.")])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    result = await executor._answer(Updater(), "instructions", "scan please", stub_tools([]), "k", "session-8")
+    assert len(model.sent) == 2 and result["lessons_proposed"] == []
