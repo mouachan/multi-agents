@@ -152,3 +152,25 @@ def test_the_model_is_called_on_the_maas_with_the_user_key(executor, monkeypatch
     assert model.openai_api_key.get_secret_value() == "user-maas-key"
     assert model.openai_api_base == "https://maas.example/llm/v1"
     assert model.model_kwargs == {"parallel_tool_calls": False}
+
+
+async def test_an_announced_tool_call_is_made(executor, monkeypatch):
+    model = ScriptedModel(replies=[
+        call("compute_reaction_barrier", 1, reaction="HCN->HNC", method="neb"),
+        AIMessage(content="The calculation did not converge. I will now try the scan method."),
+        call("compute_reaction_barrier", 2, reaction="HCN->HNC", method="scan"),
+        AIMessage(content="With scan: 46.65 kcal/mol."),
+    ])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    calls = []
+    result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools(calls), "k", "session-4")
+    assert calls == [("compute_reaction_barrier", "neb"), ("compute_reaction_barrier", "scan")]
+    assert "did not converge" in result["streamed_output"] and "46.65" in result["streamed_output"]
+
+
+async def test_an_announcement_is_continued_once_only(executor, monkeypatch):
+    model = ScriptedModel(replies=[AIMessage(content="I will now try the scan method."),
+                                   AIMessage(content="I will now try the scan method.")])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools([]), "k", "session-5")
+    assert len(model.sent) == 2 and result["streamed_output"]

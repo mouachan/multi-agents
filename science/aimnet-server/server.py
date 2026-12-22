@@ -69,8 +69,16 @@ def load() -> None:
     from aimnet.calculators import AIMNet2Calculator
     torch.set_num_threads(THREADS)
     logger.info("Loading %s (%s threads)", MODEL_PATH, THREADS)
-    calculator = AIMNet2Calculator(MODEL_PATH, device="cpu")
-    logger.info("Model loaded")
+    model = AIMNet2Calculator(MODEL_PATH, device="cpu")
+    # aimnet compiles its kernels (NVIDIA Warp) at the first evaluation (the first NEB on the cluster
+    # took 27 s instead of ~10 s): done here, before /health says ready, not in a user's calculation
+    from aimnet.calculators import AIMNet2ASE
+    warm = barrier.REACTIONS["HCN->HNC"].reactant()
+    warm.calc = AIMNet2ASE(model)
+    started = time.monotonic()
+    warm.get_forces()
+    calculator = model
+    logger.info("Model loaded, kernels compiled in %.1f s", time.monotonic() - started)
 
 
 @asynccontextmanager

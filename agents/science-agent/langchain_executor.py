@@ -22,6 +22,7 @@ The user's token and key are never logged nor kept in the LangGraph state.
 import json
 import logging
 import os
+import re
 import time
 from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
@@ -65,6 +66,14 @@ MODEL_TIMEOUT = float(os.getenv("MODEL_TIMEOUT", "120"))
 LESSONS_TOOL = "search_lessons"
 PROPOSE_TOOL = "propose_lesson"
 MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS", "12"))         # model calls + tool calls of one answer
+
+# Llama sometimes ends its turn announcing the next tool call ("I will now try the scan method")
+# instead of making it: the run continues once with ACT_NOW
+ANNOUNCED = re.compile(r"\b(I will now|I'll now|I will (?:try|run|call|use|compute|retry)|let me (?:try|run|call|use|compute)|"
+                       r"je vais (?:maintenant |donc )?(?:essayer|relancer|lancer|utiliser|calculer|appeler|refaire)|"
+                       r"je relance|nous allons (?:essayer|relancer|utiliser))\b", re.I)
+ACT_NOW = "Do it now: make the tool call you just announced, in this turn, instead of describing it."
+ANNOUNCED_RETRIES = 1
 
 LESSONS_RULE = ("\n\nValidated lessons from earlier work (approved by a person). Apply those that fit the "
                 "request and cite the lesson you used by its title:\n{lessons}")
@@ -246,36 +255,44 @@ class LangChainExecutor(AgentExecutor):
         tool_calls: List[Dict[str, Any]] = []
         lessons_proposed: List[Dict[str, Any]] = []
         usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
-        final_text = ""
+        texts: List[str] = []
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": MAX_STEPS}
-        async for mode, data in agent.astream({"messages": [HumanMessage(message)]}, config,
-                                              stream_mode=["messages", "updates"]):
-            if mode == "messages":
-                chunk, info = data
-                if isinstance(chunk, AIMessageChunk) and info.get("langgraph_node") == "model" \
-                        and chunk.content and not chunk.tool_call_chunks:
-                    await answer.add(_text(chunk.content))
-                continue
-            for update in data.values():
-                for msg in (update or {}).get("messages", []):
-                    if isinstance(msg, AIMessage):
-                        for bad in msg.invalid_tool_calls:
-                            logger.warning("Model call: invalid tool call %s (%s)", bad.get("name"), bad.get("error"))
-                        for key in usage:
-                            usage[key] += (msg.usage_metadata or {}).get(key, 0)
-                        for call in msg.tool_calls:
-                            await self._tool_event(updater, "tool_call", call["name"], call.get("args"))
-                        if msg.content and not msg.tool_calls:
-                            final_text = _text(msg.content)
-                    elif isinstance(msg, ToolMessage):
-                        output = _text(msg.content)
-                        error = msg.status == "error"
-                        tool_calls.append({"name": msg.name, "server": TOOL_TO_SERVER.get(msg.name, ""),
-                                           "error": output if error else None})
-                        await self._tool_event(updater, "tool_result", msg.name, None, output, error)
-                        if msg.name == PROPOSE_TOOL and not error:
-                            lessons_proposed += _proposed(output)
-        await answer.finish(final_text)
+        request = HumanMessage(message)
+        for attempt in range(1 + ANNOUNCED_RETRIES):
+            final_text = ""
+            async for mode, data in agent.astream({"messages": [request]}, config, stream_mode=["messages", "updates"]):
+                if mode == "messages":
+                    chunk, info = data
+                    if isinstance(chunk, AIMessageChunk) and info.get("langgraph_node") == "model" \
+                            and chunk.content and not chunk.tool_call_chunks:
+                        await answer.add(_text(chunk.content))
+                    continue
+                for update in data.values():
+                    for msg in (update or {}).get("messages", []):
+                        if isinstance(msg, AIMessage):
+                            for bad in msg.invalid_tool_calls:
+                                logger.warning("Model call: invalid tool call %s (%s)", bad.get("name"), bad.get("error"))
+                            for key in usage:
+                                usage[key] += (msg.usage_metadata or {}).get(key, 0)
+                            for call in msg.tool_calls:
+                                await self._tool_event(updater, "tool_call", call["name"], call.get("args"))
+                            if msg.content and not msg.tool_calls:
+                                final_text = _text(msg.content)
+                        elif isinstance(msg, ToolMessage):
+                            output = _text(msg.content)
+                            error = msg.status == "error"
+                            tool_calls.append({"name": msg.name, "server": TOOL_TO_SERVER.get(msg.name, ""),
+                                               "error": output if error else None})
+                            await self._tool_event(updater, "tool_result", msg.name, None, output, error)
+                            if msg.name == PROPOSE_TOOL and not error:
+                                lessons_proposed += _proposed(output)
+            if final_text:
+                texts.append(final_text)
+            if not (tools and final_text and ANNOUNCED.search(final_text)) or attempt == ANNOUNCED_RETRIES:
+                break
+            logger.info("The model announced a tool call without making it: continuing the run")
+            request = HumanMessage(ACT_NOW)
+        await answer.finish("\n\n".join(texts))
         return {"streamed_output": answer.text, "guardrails_output": answer.verdict, "tool_calls": tool_calls,
                 "usage": usage, "lessons_proposed": lessons_proposed}
 
