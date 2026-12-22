@@ -99,7 +99,8 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   does not exist, and fills only the requests and limits it lacks. A PostSync Job registers the
   model in the Model Registry (AI hub > Models) through the registry route.
   The Models dashboard of OpenShift AI (Observe & monitor > Metrics) reads only vLLM metric names
-  (`kserve_vllm:*`, even for its replica count): the server publishes `/metrics` under those names
+  (`kserve_vllm:*`, even for its replica count): the server publishes `/metrics` under those exact
+  names, every series declared at zero from the start (a replica without traffic still counts)
   (extractions running, waiting, finished, end-to-end latency, label `model_name` = the
   InferenceService name KServe passes as `--served-model-name`), and the runtime's
   `prometheus.io/port` / `path` annotations (in its spec) make odh-model-controller create the metrics

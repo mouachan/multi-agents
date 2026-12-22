@@ -794,7 +794,7 @@ guardrails:
     image:
       registry: ""                         # empty = global.imageRegistry
       repository: gliner-server
-      tag: v3.6.6                     # /metrics, --served-model-name, scientific names (empty = global.imageTag)
+      tag: v3.6.7                     # /metrics (kserve_vllm:*), --served-model-name, scientific names
     model: urchade/gliner_multi_pii-v1     # Apache-2.0; en, fr, de, es, it, pt
     entities: [person]                     # GLiNER labels, masked as [PERSON]
     # Raised from 0.5: fewer common nouns masked as names

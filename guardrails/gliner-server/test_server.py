@@ -86,6 +86,14 @@ def test_extractions_are_counted_under_the_dashboard_metric_names(monkeypatch):
     monkeypatch.setattr(server, "model", Model())
     server.extract(server.ExtractRequest(text="Bonjour"))
     metrics = generate_latest().decode()
-    assert 'vllm:request_success_total{finished_reason="stop",model_name="gliner"}' in metrics
-    assert 'vllm:e2e_request_latency_seconds_count{model_name="gliner"}' in metrics
-    assert 'vllm:num_requests_running{model_name="gliner"} 0.0' in metrics
+    assert 'kserve_vllm:request_success_total{finished_reason="stop",model_name="gliner"}' in metrics
+    assert 'kserve_vllm:e2e_request_latency_seconds_count{model_name="gliner"}' in metrics
+    assert 'kserve_vllm:num_requests_running{model_name="gliner"} 0.0' in metrics
+
+
+def test_series_are_declared_before_any_request():
+    from prometheus_client import generate_latest
+    server.declare_series("idle-model")
+    metrics = generate_latest().decode()
+    assert 'kserve_vllm:num_requests_running{model_name="idle-model"} 0.0' in metrics
+    assert 'kserve_vllm:request_success_total{finished_reason="error",model_name="idle-model"} 0.0' in metrics

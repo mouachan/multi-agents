@@ -9,7 +9,7 @@ with the API that nemoguardrails/library/gliner expects:
                    -> {"entities": [{"value", "suggested_label", "start_position", "end_position", "score"}],
                        "total_entities", "tagged_text"}
     GET  /health      503 until the model is loaded
-    GET  /metrics     Prometheus metrics, under the vLLM names the Models dashboard of OpenShift AI reads
+    GET  /metrics     Prometheus metrics, under the names the Models dashboard of OpenShift AI reads (kserve_vllm:*)
                       (requests running, waiting and finished, end-to-end latency; label model_name, the
                       --served-model-name KServe passes): the token panels stay empty, this is no LLM
 
@@ -78,14 +78,23 @@ IGNORED_WORDS = ignored_words(os.getenv("IGNORED_WORDS") or DEFAULT_IGNORED_WORD
 model = None
 SERVED_MODEL_NAME = os.getenv("SERVED_MODEL_NAME", "gliner")
 # One extraction at a time: PyTorch already uses every CPU of the pod (OMP_NUM_THREADS), two at
-# once would only throttle each other; the others wait (vllm:num_requests_waiting)
+# once would only throttle each other; the others wait (kserve_vllm:num_requests_waiting)
 _inference = threading.Lock()
-RUNNING = Gauge("vllm:num_requests_running", "Extractions running", ["model_name"])
-WAITING = Gauge("vllm:num_requests_waiting", "Extractions waiting for the model", ["model_name"])
-FINISHED = Counter("vllm:request_success", "Extractions finished", ["model_name", "finished_reason"])
-LATENCY = Histogram("vllm:e2e_request_latency_seconds", "Extraction time, waiting included", ["model_name"],
+RUNNING = Gauge("kserve_vllm:num_requests_running", "Extractions running", ["model_name"])
+WAITING = Gauge("kserve_vllm:num_requests_waiting", "Extractions waiting for the model", ["model_name"])
+FINISHED = Counter("kserve_vllm:request_success", "Extractions finished", ["model_name", "finished_reason"])
+LATENCY = Histogram("kserve_vllm:e2e_request_latency_seconds", "Extraction time, waiting included", ["model_name"],
                     buckets=(0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0))
 
+
+
+def declare_series(model_name: str) -> None:
+    """Every series at zero from the start: a replica without traffic still counts in the dashboard."""
+    RUNNING.labels(model_name).set(0)
+    WAITING.labels(model_name).set(0)
+    for reason in ("stop", "error"):
+        FINISHED.labels(model_name, reason)
+    LATENCY.labels(model_name)
 
 class ExtractRequest(BaseModel):
     text: str
@@ -204,4 +213,5 @@ if __name__ == "__main__":
     parser.add_argument("--served-model-name", default=SERVED_MODEL_NAME,
                         help="label model_name of the metrics (KServe: the InferenceService name)")
     SERVED_MODEL_NAME = parser.parse_args().served_model_name
+    declare_series(SERVED_MODEL_NAME)
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8080")))
