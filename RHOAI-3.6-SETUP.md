@@ -70,8 +70,10 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   RAG chunks), both with the `injection` config: our copy of the preconfigured guardrail adds the
   output rail the preconfigured one lacks (without it, no rail ran on results and every result
   passed unchecked). The classifier (ModernBERT on CPU, about 1 ms per character) reads at most
-  `maxWindows` windows of `windowSize` characters (2 x 2500, overlap 250: the first ~4750
-  characters of a text, about 5 s) because each check waits at most 8 s (a constant of the router).
+  `maxWindows` windows of `windowSize` characters (5 x 1000, overlap 200: the first ~4200
+  characters of a text, about 4.7 s) because each check waits at most 8 s (a constant of the
+  router). Windows stay near 1000 characters: a one-sentence injection is caught in a window of
+  ~1100 characters and missed, diluted, in one of ~2100 (the preconfigured guardrail uses 2500).
   The preconfigured actions pass each window in an argument NeMo ignores and classify the whole
   text once per window; ours put the window in the context. A dedicated NeMo server serves the
   gateway (`multi-agents-tool-guardrails`, 3 replicas, CPU requests) so its checks never queue

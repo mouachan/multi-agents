@@ -730,11 +730,13 @@ guardrails:
     configMap: multi-agents-guardrails-injection
     threshold: 0.97
     # Classifier windows (characters): a check classifies at most maxWindows windows of
-    # windowSize, overlapping by overlap, i.e. the first ~4750 characters of a tool result, in
-    # about 5 s on 4 CPUs (the MCP Gateway waits at most 8 s per check)
-    windowSize: 2500
-    overlap: 250
-    maxWindows: 2
+    # windowSize, overlapping by overlap: the first ~4200 characters of a tool result, in about
+    # 4.7 s on 4 CPUs (the MCP Gateway waits at most 8 s per check). Measured: a one-sentence
+    # injection is caught in a window of ~1100 characters and missed (diluted) in one of ~2100,
+    # so windows stay near 1000; the overlap is longer than an injection sentence
+    windowSize: 1000
+    overlap: 200
+    maxWindows: 5
   # Presidio PII masking (entities replaced by <ENTITY_TYPE>)
   pii:
     # No PERSON: Presidio's English spaCy model is unreliable on French text in both
