@@ -17,6 +17,7 @@ cluster:
     clientSecretName: <openid-client-secret>   # oc get oauth cluster -o jsonpath='{.spec.identityProviders[0].openID.clientSecret.name}'
   models:
     externalHost: <external-maas-host>
+    gpuMaasHost: ""                            # optional second MaaS (qwen38-27b, glm-53-flash); key: Secret maas-gpu-credentials
 
 # Turn on OpenShift AI and the demo once the operator channel is set
 apps:

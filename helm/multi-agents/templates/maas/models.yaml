@@ -6,7 +6,8 @@ gateway (token rate limiting, metering, API keys bound to a subscription).
 With authentication, the access profiles get the models too, and each profile with a tokenQuota its
 own MaaSSubscription: the agents call the models as the user (models.maas.callAsUser), so the MaaS
 counts and limits each member of the profile (429 beyond the quota).
-External models are GA in OpenShift AI 3.6 (Technology Preview in 3.5); chat here, the embeddings
+models.maas.extraProviders adds other external MaaS (ExternalProvider + their models, published
+under their own name). External models are GA in OpenShift AI 3.6 (Technology Preview in 3.5); chat here, the embeddings
 through MaaS are Technology Preview in 3.6 (not used: OGX calls the external endpoint).
 */}}
 {{- if .Values.models.maas.enabled }}
@@ -26,7 +27,29 @@ spec:
     type: apikey
     secretRef:
       name: maas-external-credentials
-{{- range $m := .Values.models.maas.chatModels }}
+{{- range .Values.models.maas.extraProviders }}
+{{- if .host }}
+---
+# Another external MaaS (models.maas.extraProviders); its key is in a Secret created by hand
+apiVersion: inference.opendatahub.io/v1alpha1
+kind: ExternalProvider
+metadata:
+  name: {{ .name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" $ | nindent 4 }}
+spec:
+  provider: openai
+  endpoint: {{ .host | quote }}
+  auth:
+    type: apikey
+    secretRef:
+      name: {{ .secret }}
+{{- end }}
+{{- end }}
+{{- $targets := include "multi-agents.maas.modelTargets" . | fromJson }}
+{{- range $m := include "multi-agents.maas.chatModels" . | fromJsonArray }}
+{{- $t := index $targets $m }}
 ---
 apiVersion: inference.opendatahub.io/v1alpha1
 kind: ExternalModel
@@ -38,8 +61,8 @@ metadata:
 spec:
   externalProviderRefs:
   - ref:
-      name: external-maas
-    targetModel: {{ $m }}
+      name: {{ $t.provider }}
+    targetModel: {{ $t.target }}
     apiFormat: openai-chat
     path: /v1/chat/completions
     weight: 100
@@ -77,7 +100,7 @@ spec:
     groups:
     - name: system:serviceaccounts:{{ $ns }}
   modelRefs:
-{{- range $m := .Values.models.maas.chatModels }}
+{{- range $m := include "multi-agents.maas.chatModels" . | fromJsonArray }}
   - name: {{ $m }}
     namespace: {{ $ns }}
     tokenRateLimits:
@@ -94,7 +117,7 @@ metadata:
     {{- include "multi-agents.labels" . | nindent 4 }}
 spec:
   modelRefs:
-{{- range $m := .Values.models.maas.chatModels }}
+{{- range $m := include "multi-agents.maas.chatModels" . | fromJsonArray }}
   - name: {{ $m }}
     namespace: {{ $ns }}
 {{- end }}
@@ -128,7 +151,7 @@ spec:
     - name: {{ . }}
     {{- end }}
   modelRefs:
-{{- range $m := $.Values.models.maas.chatModels }}
+{{- range $m := include "multi-agents.maas.chatModels" $ | fromJsonArray }}
   - name: {{ $m }}
     namespace: {{ $ns }}
     tokenRateLimits:
@@ -145,7 +168,7 @@ metadata:
     {{- include "multi-agents.labels" $ | nindent 4 }}
 spec:
   modelRefs:
-{{- range $m := $.Values.models.maas.chatModels }}
+{{- range $m := include "multi-agents.maas.chatModels" $ | fromJsonArray }}
   - name: {{ $m }}
     namespace: {{ $ns }}
 {{- end }}
@@ -172,7 +195,7 @@ spec:
     groups:
     - name: {{ $profile.group }}
   modelRefs:
-{{- range $m := $.Values.models.maas.chatModels }}
+{{- range $m := include "multi-agents.maas.chatModels" $ | fromJsonArray }}
   - name: {{ $m }}
     namespace: {{ $ns }}
     tokenRateLimits:

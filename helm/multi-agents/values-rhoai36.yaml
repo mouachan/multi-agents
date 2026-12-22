@@ -47,8 +47,9 @@ agents:
   # sessions in PostgreSQL, lessons validated by a person (science.*, mcp.science, mcp.memory)
   science:
     enabled: true
-    # test 2026-12-22: gpt-oss-120b (MaaS) instead of llama-scout-17b, same agent code
-    model: gpt-oss-120b
+    # test 2026-12-22: qwen38-27b (second MaaS, models.maas.extraProviders); gpt-oss-120b wrote its
+    # tool calls as text with an invented result
+    model: qwen38-27b
 
 mcp:
   useMCPServerCR: true

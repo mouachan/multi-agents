@@ -604,3 +604,20 @@ containers:
             "modelFormatName": os.environ["MODEL_FORMAT"]})
     print(f"registered model {name} (id {model['id']}), version {version} (id {ver['id']}), artifact {uri}")
 {{- end -}}
+
+
+{{/* The chat models of the cluster MaaS (JSON list): models.maas.chatModels (provider external-maas,
+     same name there) and the models of models.maas.extraProviders that have a host */}}
+{{- define "multi-agents.maas.chatModels" -}}
+{{- $models := .Values.models.maas.chatModels -}}
+{{- range .Values.models.maas.extraProviders }}{{ if .host }}{{ range .models }}{{ $models = append $models .name }}{{ end }}{{ end }}{{ end -}}
+{{- $models | toJson -}}
+{{- end -}}
+
+{{/* Model -> {provider, target}: the ExternalProvider of each chat model and its name there (JSON) */}}
+{{- define "multi-agents.maas.modelTargets" -}}
+{{- $t := dict -}}
+{{- range .Values.models.maas.chatModels }}{{ $_ := set $t . (dict "provider" "external-maas" "target" .) }}{{ end -}}
+{{- range $p := .Values.models.maas.extraProviders }}{{ if $p.host }}{{ range $p.models }}{{ $_ := set $t .name (dict "provider" $p.name "target" (.target | default .name)) }}{{ end }}{{ end }}{{ end -}}
+{{- $t | toJson -}}
+{{- end -}}

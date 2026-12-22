@@ -28,6 +28,9 @@ cluster:
     clientSecretName: REPLACE_WITH_OIDC_CLIENT_SECRET   # Secret in openshift-config
   models:
     externalHost: REPLACE_WITH_EXTERNAL_MAAS_HOST  # FQDN of the external MaaS (OpenAI compatible)
+    # A second external MaaS (GPU cluster; its key: Secret maas-gpu-credentials, created by hand,
+    # label inference.llm-d.ai/ipp-managed=true). Empty: not used
+    gpuMaasHost: ""
 
 syncPolicy:
   automated: {prune: true, selfHeal: true}
@@ -236,6 +239,15 @@ apps:
       models:
         external:
           host: '{{ .Values.cluster.models.externalHost }}'
+        maas:
+          # published by the cluster MaaS under these names; skipped without cluster.models.gpuMaasHost
+          extraProviders:
+            - name: gpu-maas
+              host: '{{ .Values.cluster.models.gpuMaasHost }}'
+              secret: maas-gpu-credentials
+              models:
+                - {name: qwen38-27b, target: publishers/prelude-maas/models/qwen38-27b}
+                - {name: glm-53-flash, target: publishers/prelude-maas/models/glm-53-flash}
       # Skill Registry entries point to the repository and revision Argo CD deploys
       mlflow:
         skills:

@@ -148,6 +148,14 @@ models:
     chatModels:
       - gpt-oss-120b
       - llama-scout-17b
+    # Other external MaaS: an ExternalProvider each, their models published by the cluster MaaS under
+    # `name` (target: the model's name there). The key: a Secret created by hand, never in git:
+    #   oc create secret generic <secret> -n <ns> --from-literal=api-key=<key>
+    #   oc label secret <secret> -n <ns> inference.llm-d.ai/ipp-managed=true
+    # A provider without host is skipped (the host is a cluster value: gitops/clusters/<cluster>.yaml).
+    # e.g. {name: gpu-maas, host: maas.example.com, secret: maas-gpu-credentials,
+    #       models: [{name: qwen38-27b, target: publishers/<publisher>/models/qwen38-27b}]}
+    extraProviders: []
     # Display information of the chat models in OpenShift AI (AI asset endpoints, playground)
     modelInfo:
       gpt-oss-120b:
