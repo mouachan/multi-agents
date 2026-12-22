@@ -93,6 +93,14 @@ data:
     PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \
         --host postgresql "$POSTGRESQL_DATABASE" -c \
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS trace JSONB"
+{{- if include "multi-agents.science.database" . }}
+    # the lessons account of memory-server (created by the science-db job): read and insert only
+    PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \
+        --host postgresql "$POSTGRESQL_DATABASE" -c \
+        "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{{ .Values.science.database.lessonsUser }}') THEN
+           REVOKE ALL ON science_lessons FROM {{ .Values.science.database.lessonsUser }};
+           GRANT SELECT, INSERT ON science_lessons TO {{ .Values.science.database.lessonsUser }}; END IF; END \$\$"
+{{- end }}
     echo " => Done"
 
     # =========================================================================

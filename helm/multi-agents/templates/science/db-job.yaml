@@ -1,13 +1,15 @@
 {{- if include "multi-agents.science.database" . }}
 {{- /*
-The science agent's part of the platform database, after init-postgres (PostSync wave 6: on an empty
-database init-postgres must find no table, or it would skip init.sql):
-  1. roles (psql, superuser of the PostgreSQL image): the lessons table (section "SCIENCE AGENT
-     LESSONS" of init.sql, for an existing database), the sessions account owning the schema of its
-     sessions (search_path) without any right on the other tables, the lessons account with SELECT and
-     INSERT on science_lessons only. Passwords follow the Secret on every run (idempotent).
+The science agent's part of the platform database, before memory-server and the agent start (Sync
+hook, wave 2, like evalhub-db: they cannot log in without their accounts):
+  1. roles (psql, superuser of the PostgreSQL image): the sessions account owning the schema of its
+     sessions (search_path) without any right on the other tables, the lessons account. Passwords
+     follow the Secret on every run (idempotent). On an initialized database, the lessons table
+     (section "SCIENCE AGENT LESSONS" of init.sql) and its grant (SELECT, INSERT only); on an empty
+     one nothing in public (init-postgres, PostSync, would otherwise find a table and skip init.sql):
+     init.sql creates the table and init-postgres grants it.
   2. sessions (science-agent image, setup_sessions.py, as the sessions account): the LangGraph
-     checkpoint tables and their migrations. The agent itself never changes the schema.
+     checkpoint tables and their migrations, in its own schema. The agent never changes the schema.
 */}}
 {{- $db := .Values.science.database }}
 {{- $ns := include "multi-agents.namespace" . }}
@@ -21,11 +23,11 @@ metadata:
     {{- include "multi-agents.labels" . | nindent 4 }}
     component: science
   annotations:
-    argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/sync-wave: "6"
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "2"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     "helm.sh/hook": post-install,post-upgrade
-    "helm.sh/hook-weight": "6"
+    "helm.sh/hook-weight": "1"
     "helm.sh/hook-delete-policy": before-hook-creation
 spec:
   backoffLimit: 4
@@ -62,10 +64,6 @@ spec:
           for i in $(seq 1 60); do pg_isready -h postgresql -q && break; sleep 5; done
           psql() { command psql -v ON_ERROR_STOP=1 -U "$ADMIN" --host postgresql -d "$DATABASE" "$@"; }
 
-          echo "Lessons table ..."
-          psql -qc "CREATE EXTENSION IF NOT EXISTS vector"
-          sed -n '/^-- SCIENCE AGENT LESSONS/,/^-- END SCIENCE AGENT LESSONS/p' /scripts/init.sql | psql -q
-
           echo "Accounts ..."
           psql -q -v sessions_user="$(cat /science-secrets/sessions-user)" \
                   -v sessions_password="$(cat /science-secrets/sessions-password)" \
@@ -81,10 +79,16 @@ spec:
           ALTER SCHEMA :"schema" OWNER TO :"sessions_user";
           ALTER ROLE :"sessions_user" SET search_path = :"schema";
           REVOKE CREATE ON SCHEMA public FROM :"sessions_user";
-          -- lessons: read the lessons and propose new ones; validating is the backend's (a person)
-          REVOKE ALL ON science_lessons FROM :"lessons_user";
-          GRANT SELECT, INSERT ON science_lessons TO :"lessons_user";
           SQL
+          if psql -tAc "SELECT to_regclass('public.claims') IS NOT NULL" | grep -q t; then
+            echo "Lessons table (initialized database) ..."
+            sed -n '/^-- SCIENCE AGENT LESSONS/,/^-- END SCIENCE AGENT LESSONS/p' /scripts/init.sql | psql -q
+            # lessons: read the lessons and propose new ones; validating is the backend's (a person)
+            psql -qc "REVOKE ALL ON science_lessons FROM \"$(cat /science-secrets/lessons-user)\"" \
+                 -c "GRANT SELECT, INSERT ON science_lessons TO \"$(cat /science-secrets/lessons-user)\""
+          else
+            echo "Empty database: init-postgres creates the lessons table and grants it"
+          fi
           echo " => Done"
       containers:
       - name: sessions
