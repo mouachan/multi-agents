@@ -1,0 +1,111 @@
+{{- /*
+NeMo Guardrails warm-up (guardrails.warmup in values.yaml). A NeMo pod loads its models (injection
+classifier, Presidio, GLiNER client) on its first check, about 17 s, past the MCP Gateway's 8 s:
+after a cluster restart or a rollout the first tool calls of a processing answer 503 and the
+processing fails. Every few minutes the CronJob sends one small check per config to each ready
+NeMo pod of this release whose container started less than recentSeconds ago; warm pods are left
+alone.
+*/}}
+{{- $w := .Values.guardrails.warmup }}
+{{- if and .Values.guardrails.enabled $w.enabled }}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $main := list .Values.guardrails.configId }}
+{{- if .Values.guardrails.injection.enabled }}{{ $main = append $main .Values.guardrails.injection.configId }}{{ end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guardrails-warmup
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: guardrails-warmup
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: guardrails-warmup
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: guardrails-warmup
+subjects:
+- kind: ServiceAccount
+  name: guardrails-warmup
+  namespace: {{ $ns }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: guardrails-warmup
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $w.schedule | quote }}
+  suspend: false
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: guardrails-warmup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: guardrails-warmup
+          containers:
+          - name: warmup
+            image: {{ .Values.global.cliImage }}
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {cpu: 500m, memory: 512Mi}
+            command:
+            - /bin/bash
+            - -c
+            - |
+              set -uo pipefail
+              now=$(date +%s)
+              oc get pods -n {{ $ns }} -l trustyai.opendatahub.io/component=nemo-guardrails \
+                -o jsonpath='{range .items[*]}{.metadata.labels.app}{" "}{.status.podIP}{" "}{.status.containerStatuses[0].state.running.startedAt}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
+                | { while read -r app ip started ready; do
+                    case "$app" in
+                      {{ .Values.guardrails.name }}) ids="{{ join " " $main }}";;
+                      {{- if include "multi-agents.mcpGateway.guardrails" . }}
+                      {{ .Values.mcpGateway.guardrails.server.name }}) ids="{{ .Values.guardrails.injection.configId }}";;
+                      {{- end }}
+                      *) continue;;
+                    esac
+                    if [ "$ready" != True ] || [ -z "$started" ]; then echo "$app $ip: not ready"; continue; fi
+                    age=$(( now - $(date -d "$started" +%s) ))
+                    if [ "$age" -gt {{ $w.recentSeconds }} ]; then echo "$app $ip: started ${age}s ago, warm"; continue; fi
+                    (
+                      for id in $ids; do
+                        t0=$(date +%s)
+                        code=$(curl -s -o /dev/null -m {{ $w.timeoutSeconds }} -w '%{http_code}' -H 'Content-Type: application/json' \
+                          -d "{\"model\":\"warmup\",\"messages\":[{\"role\":\"user\",\"content\":\"bonjour\"}],\"guardrails\":{\"config_id\":\"$id\"}}" \
+                          "http://$ip:8000/v1/checks" || true)
+                        echo "$app $ip ($id): HTTP $code in $(( $(date +%s) - t0 ))s"
+                      done
+                    ) &
+                  done; wait; }
+{{- end }}

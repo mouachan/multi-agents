@@ -713,6 +713,14 @@ guardrails:
     # NeMo sees the messages before it masks them: content capture would put personal data in
     # the traces. Keep it off.
     contentCapture: false
+  # Warm-up of new NeMo pods (templates/watchdog/guardrails-warmup.yaml): a pod loads its models
+  # on its first check (~17 s, past the MCP Gateway's 8 s); every schedule, each ready NeMo pod
+  # started less than recentSeconds ago gets one small check per config
+  warmup:
+    enabled: true
+    schedule: "*/2 * * * *"
+    recentSeconds: 900
+    timeoutSeconds: 120
   # Agents: allow the request when NeMo is unreachable (true) or refuse it (false)
   failOpen: true
   # LLM self-check rail on input (jailbreak / off-topic) — adds one LLM call per message.

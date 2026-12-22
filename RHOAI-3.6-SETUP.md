@@ -77,8 +77,10 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   The preconfigured actions pass each window in an argument NeMo ignores and classify the whole
   text once per window; ours put the window in the context. A dedicated NeMo server serves the
   gateway (`multi-agents-tool-guardrails`, 3 replicas, CPU requests) so its checks never queue
-  behind the PII checks. Each pod loads the classifier on its first check (about 17 s): right after
-  a restart, the first tool calls answer 503 "guardrails check unavailable".
+  behind the PII checks. Each pod loads the classifier on its first check (about 17 s, past the 8
+  s): the CronJob `guardrails-warmup` (every 2 minutes) sends one small check per config to each NeMo
+  pod started less than 15 minutes ago, so only the tool calls of the first minutes after a restart
+  or a rollout can still answer 503 "guardrails check unavailable".
 * Tool results: the MCP servers still mask personal data themselves (config `multi-agents`).
 * Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
   spans (HTTP request, each input and output rail, actions, LLM calls) over OTLP gRPC to the
