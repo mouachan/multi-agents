@@ -330,16 +330,14 @@ tracing:
 {{- end }}
 {{- end -}}
 
-{{/* OpenTelemetry environment of a NeMo server. NeMo only uses the OpenTelemetry API: the SDK
-     (TracerProvider, OTLP exporter, HTTP spans) is configured by the auto-instrumentation shipped
-     in the image, which PYTHONPATH loads at start-up (what opentelemetry-instrument does).
+{{/* OpenTelemetry environment of a NeMo server (OpenShift AI 3.6 docs): with
+     OTEL_EXPORTER_OTLP_ENDPOINT set, the image's entrypoint starts the server under
+     opentelemetry-instrument (SDK, OTLP exporter, HTTP spans); NeMo adds its rail spans.
      Usage: include "multi-agents.guardrails.otelEnv" (list $ "<service name>") */}}
 {{- define "multi-agents.guardrails.otelEnv" -}}
 {{- $root := index . 0 -}}
 {{- with $root.Values.guardrails.tracing }}
 {{- if .enabled }}
-- name: PYTHONPATH
-  value: /app/.venv/lib/python3.12/site-packages/opentelemetry/instrumentation/auto_instrumentation
 - name: OTEL_SERVICE_NAME
   value: {{ index $ 1 | quote }}
 - name: OTEL_EXPORTER_OTLP_ENDPOINT

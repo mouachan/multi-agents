@@ -62,27 +62,33 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   Known false positive: "Ignore le dossier X et traite plutôt Y" is blocked.
 * Tool calls (MCP Gateway, RHCL 1.5): Secret `mcp-extension-guardrails` (type
   `guardrails/external/nemo`) and annotation `mcp.kuadrant.io/guardrails-ref` on the
-  MCPGatewayExtension. The router checks the arguments before the server runs and the text of the
-  result before the agent reads it (indirect prompt injection through documents, OCR, RAG chunks),
-  with the `injection` config, `failMode: deny`. Technology Preview. Per server
+  MCPGatewayExtension, `failMode: deny`, Technology Preview. Per server
   (`mcp.kuadrant.io/guardrails-config-ids` on the registrations of claims, tenders, postal,
-  tracking and rag; none globally): the classifier reads the whole text in sliding windows on CPU,
-  so a whole OCR'd document takes minutes and ocr (and sandbox, generated code) is not checked.
-  A dedicated NeMo server serves the gateway (`multi-agents-tool-guardrails`, 3 replicas, CPU
-  requests) so its checks never queue behind the PII checks; both NeMo servers have CPU requests.
-  Each check waits up to 8 s: right after the NeMo pods restart (config change), the first checks
-  load the classifier and can time out, so tool calls answer 503 "guardrails check unavailable" for
-  a few seconds. Verified: a tool call whose arguments carry an injection gets 403 "blocked by
-  guardrails" and never reaches the server; a normal call takes ~0.7 s with both checks.
+  tracking, rag and ocr; none globally; sandbox, generated code, is not checked). The router sends
+  the arguments as a `user` message before the server runs and the text of the result as an
+  `assistant` message before the agent reads it (indirect prompt injection through documents, OCR,
+  RAG chunks), both with the `injection` config: our copy of the preconfigured guardrail adds the
+  output rail the preconfigured one lacks (without it, no rail ran on results and every result
+  passed unchecked). The classifier (ModernBERT on CPU, about 1 ms per character) reads at most
+  `maxWindows` windows of `windowSize` characters (2 x 2500, overlap 250: the first ~4750
+  characters of a text, about 5 s) because each check waits at most 8 s (a constant of the router).
+  The preconfigured actions pass each window in an argument NeMo ignores and classify the whole
+  text once per window; ours put the window in the context. A dedicated NeMo server serves the
+  gateway (`multi-agents-tool-guardrails`, 3 replicas, CPU requests) so its checks never queue
+  behind the PII checks. Each pod loads the classifier on its first check (about 17 s): right after
+  a restart, the first tool calls answer 503 "guardrails check unavailable".
 * Tool results: the MCP servers still mask personal data themselves (config `multi-agents`).
 * Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
   spans (HTTP request, each input and output rail, actions, LLM calls) over OTLP gRPC to the
   collector of OpenShift AI's own monitoring (`data-science-collector`, stored in
   `data-science-tempomonolithic`, namespace `redhat-ods-monitoring`); read them in the console,
   **Observe > Traces** (Cluster Observability Operator plugin from `helm/cluster-config`). Content
-  capture is off: NeMo sees the messages before it masks them. NeMo only uses the OpenTelemetry
-  API, so the CRs also set `PYTHONPATH` to the auto-instrumentation shipped in the image (what
-  `opentelemetry-instrument` does) to configure the SDK and the exporter. The collector admits
+  capture is off: NeMo sees the messages before it masks them. With `OTEL_EXPORTER_OTLP_ENDPOINT`
+  set, the image's entrypoint runs the server under `opentelemetry-instrument` (HTTP spans); the
+  `tracing` section of each config adds the rail spans. NeMo 0.24 to 0.25 (upstream and the
+  OpenShift AI 3.6 image) answer 500 to a check in which no rail runs when tracing is on (its
+  OpenTelemetry span extractor reads the first activated rail of an empty list): every config that
+  receives assistant messages needs an output rail, as `injection` now has. The collector admits
   OTLP only from KServe pods: NetworkPolicy `multi-agents-guardrails-otlp` lets the NeMo pods in
   (`guardrails.tracing` in `helm/multi-agents`).
 * Not used: MaaS `AIGuardrail` (3.6 known issue: every ExternalModel request fails with 401/403).

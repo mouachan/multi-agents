@@ -729,7 +729,12 @@ guardrails:
     # the classifier threshold below (0.5 in the preconfigured one blocks demo requests)
     configMap: multi-agents-guardrails-injection
     threshold: 0.97
-    maxWindows: 3                 # first 3 x 2500 characters of a text are classified
+    # Classifier windows (characters): a check classifies at most maxWindows windows of
+    # windowSize, overlapping by overlap, i.e. the first ~4750 characters of a tool result, in
+    # about 5 s on 4 CPUs (the MCP Gateway waits at most 8 s per check)
+    windowSize: 2500
+    overlap: 250
+    maxWindows: 2
   # Presidio PII masking (entities replaced by <ENTITY_TYPE>)
   pii:
     # No PERSON: Presidio's English spaCy model is unreliable on French text in both

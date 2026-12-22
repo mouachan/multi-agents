@@ -4,6 +4,11 @@ rails:
     flows:
       - injection detection
       - hf classifier check windowed input $classifier="prompt-injection"
+  # The MCP Gateway checks a tool result as an assistant message with the same config: without an
+  # output rail no rail ran and every result passed unchecked
+  output:
+    flows:
+      - hf classifier check windowed output $classifier="prompt-injection"
   config:
     injection_detection:
       injections:

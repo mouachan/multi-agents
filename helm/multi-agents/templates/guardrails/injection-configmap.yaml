@@ -4,9 +4,13 @@ The OpenShift AI 3.6 preconfigured injection guardrail (TrustyAI ConfigMap
 trustyai-service-operator-nemo-guardrails-default-injection, copied in files/guardrails/injection)
 with our classifier threshold: at its 0.5 it blocked demo requests ("list all pending claims"
 scored 0.886, "Ignore le dossier X et traite plutôt Y" 0.916) while real injections and jailbreaks
-in French and English score 0.998 to 1.0. The classifier reads the text in 2500-character windows
-on CPU: maxWindows bounds a check (long tool results took minutes, past the MCP Gateway's 8 s);
-an injection beyond the first maxWindows windows of a text is not seen.
+in French and English score 0.998 to 1.0. Two more changes from the preconfigured one:
+  - an output rail: the MCP Gateway checks tool results as assistant messages with this config;
+  - real windows: the classifier (ModernBERT on CPU, about 1 ms per character) reads at most
+    maxWindows windows of windowSize characters of a text, so a check stays under the MCP
+    Gateway's fixed 8 s. The preconfigured actions passed each window in an argument NeMo
+    ignores, and classified the whole text once per window. An injection beyond the first
+    maxWindows windows of a text is not seen.
 */}}
 ---
 apiVersion: v1
@@ -24,5 +28,7 @@ data:
   rails.co: |
     {{- .Files.Get "files/guardrails/injection/rails.co" | nindent 4 }}
   actions.py: |
-    {{- .Files.Get "files/guardrails/injection/actions.py" | replace "max_windows: int = 3" (printf "max_windows: int = %v" .Values.guardrails.injection.maxWindows) | nindent 4 }}
+    {{- with .Values.guardrails.injection }}
+    {{- $.Files.Get "files/guardrails/injection/actions.py" | replace "max_windows: int = 3" (printf "max_windows: int = %v" .maxWindows) | replace "window_size: int = 2500" (printf "window_size: int = %v" .windowSize) | replace "overlap: int = 500" (printf "overlap: int = %v" .overlap) | nindent 4 }}
+    {{- end }}
 {{- end }}
