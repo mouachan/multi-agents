@@ -1,0 +1,31 @@
+{{- if and .Values.guardrails.enabled .Values.guardrails.tracing.enabled }}
+{{- /*
+The collector of OpenShift AI's monitoring admits OTLP only from KServe and llm-d pods of labelled
+namespaces: this policy lets the NeMo servers of this release in (NetworkPolicies add up). It lives
+in redhat-ods-monitoring, created by OpenShift AI: this application syncs after it.
+*/}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "multi-agents.namespace" . }}-guardrails-otlp
+  namespace: {{ .Values.guardrails.tracing.collector.namespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: guardrails
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml .Values.guardrails.tracing.collector.podLabels | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "multi-agents.namespace" . }}
+          podSelector:
+            matchLabels:
+              trustyai.opendatahub.io/component: nemo-guardrails
+      ports:
+        - {port: 4317, protocol: TCP}
+{{- end }}

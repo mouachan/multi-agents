@@ -20,6 +20,7 @@ metadata:
 data:
   config.yaml: |
     {{- .Files.Get "files/guardrails/injection/config.yaml" | replace "threshold: 0.5" (printf "threshold: %v" .Values.guardrails.injection.threshold) | nindent 4 }}
+    {{- include "multi-agents.guardrails.tracingConfig" . | nindent 4 }}
   rails.co: |
     {{- .Files.Get "files/guardrails/injection/rails.co" | nindent 4 }}
   actions.py: |

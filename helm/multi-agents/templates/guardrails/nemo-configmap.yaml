@@ -31,6 +31,8 @@ data:
           temperature: 0.0
           max_tokens: 16
 
+{{- include "multi-agents.guardrails.tracingConfig" . | nindent 4 }}
+
     rails:
       config:
         sensitive_data_detection:

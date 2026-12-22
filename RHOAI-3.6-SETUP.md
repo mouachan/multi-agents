@@ -75,6 +75,16 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   a few seconds. Verified: a tool call whose arguments carry an injection gets 403 "blocked by
   guardrails" and never reaches the server; a normal call takes ~0.7 s with both checks.
 * Tool results: the MCP servers still mask personal data themselves (config `multi-agents`).
+* Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
+  spans (HTTP request, each input and output rail, actions, LLM calls) over OTLP gRPC to the
+  collector of OpenShift AI's own monitoring (`data-science-collector`, stored in
+  `data-science-tempomonolithic`, namespace `redhat-ods-monitoring`); read them in the console,
+  **Observe > Traces** (Cluster Observability Operator plugin from `helm/cluster-config`). Content
+  capture is off: NeMo sees the messages before it masks them. NeMo only uses the OpenTelemetry
+  API, so the CRs also set `PYTHONPATH` to the auto-instrumentation shipped in the image (what
+  `opentelemetry-instrument` does) to configure the SDK and the exporter. The collector admits
+  OTLP only from KServe pods: NetworkPolicy `multi-agents-guardrails-otlp` lets the NeMo pods in
+  (`guardrails.tracing` in `helm/multi-agents`).
 * Not used: MaaS `AIGuardrail` (3.6 known issue: every ExternalModel request fails with 401/403).
 
 ## 4b. Agents as Agent Sandboxes

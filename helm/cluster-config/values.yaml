@@ -63,6 +63,10 @@ dependencyWatchdog:
     enabled: true
     namespace: redhat-ods-monitoring
 
+# Console view of the traces (Observe > Traces), a Cluster Observability Operator plugin
+tracingUI:
+  enabled: true
+
 # SPIFFE/SPIRE (Zero Trust Workload Identity Manager): JWT-SVIDs of the backend and the A2A agents
 spire:
   enabled: true

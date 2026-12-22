@@ -1,0 +1,15 @@
+{{- if .Values.tracingUI.enabled }}
+# Cluster Observability Operator console plugin: Observe > Traces reads the Tempo instances of the
+# cluster, among them the data-science-tempomonolithic of OpenShift AI's monitoring (NeMo Guardrails
+# spans of the demo). Tempo's openshift multitenancy: the console user needs read access to the
+# tenant (cluster-admins have it).
+---
+apiVersion: observability.openshift.io/v1alpha1
+kind: UIPlugin
+metadata:
+  name: distributed-tracing
+  annotations:
+    {{- include "cluster-config.crAnnotations" . | nindent 4 }}
+spec:
+  type: DistributedTracing
+{{- end }}

@@ -696,6 +696,23 @@ guardrails:
   # thread per node core (32 on m5a.8xlarge) and the 4-CPU quota throttles the pod: the injection
   # check of a short message took 1-10 s instead of ~0.3 s, a 7k-character tool result over 60 s
   threads: 4
+  # OpenTelemetry traces of both NeMo servers (OpenShift AI 3.6, Secure > Monitor NeMo Guardrails
+  # performance): one span per HTTP request, rail, action and LLM call, exported over OTLP gRPC to
+  # the collector OpenShift AI runs for its own monitoring (redhat-ods-monitoring, stored in
+  # data-science-tempomonolithic; console Observe > Traces). The collector admits these pods
+  # through a NetworkPolicy of helm/cluster-config (otlpClients).
+  tracing:
+    enabled: true
+    endpoint: https://data-science-collector-collector-headless.redhat-ods-monitoring.svc.cluster.local:4317
+    # The collector's pods, admitted from this release's NeMo pods (templates/guardrails/otlp-networkpolicy.yaml)
+    collector:
+      namespace: redhat-ods-monitoring
+      podLabels:
+        app.kubernetes.io/component: opentelemetry-collector
+        app.kubernetes.io/instance: redhat-ods-monitoring.data-science-collector
+    # NeMo sees the messages before it masks them: content capture would put personal data in
+    # the traces. Keep it off.
+    contentCapture: false
   # Agents: allow the request when NeMo is unreachable (true) or refuse it (false)
   failOpen: true
   # LLM self-check rail on input (jailbreak / off-topic) — adds one LLM call per message.

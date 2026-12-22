@@ -316,6 +316,47 @@ NeMo Guardrails (TrustyAI) — Service <cr-name>:80
 http://{{ .Values.guardrails.name }}.{{ include "multi-agents.namespace" . }}.svc.cluster.local
 {{- end -}}
 
+{{/* NeMo config section that turns on its OpenTelemetry spans (OpenShift AI 3.6 docs) */}}
+{{- define "multi-agents.guardrails.tracingConfig" -}}
+{{- with .Values.guardrails.tracing }}
+{{- if .enabled }}
+tracing:
+  enabled: true
+  span_format: opentelemetry
+  enable_content_capture: {{ .contentCapture }}
+  adapters:
+    - name: OpenTelemetry
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* OpenTelemetry environment of a NeMo server. NeMo only uses the OpenTelemetry API: the SDK
+     (TracerProvider, OTLP exporter, HTTP spans) is configured by the auto-instrumentation shipped
+     in the image, which PYTHONPATH loads at start-up (what opentelemetry-instrument does).
+     Usage: include "multi-agents.guardrails.otelEnv" (list $ "<service name>") */}}
+{{- define "multi-agents.guardrails.otelEnv" -}}
+{{- $root := index . 0 -}}
+{{- with $root.Values.guardrails.tracing }}
+{{- if .enabled }}
+- name: PYTHONPATH
+  value: /app/.venv/lib/python3.12/site-packages/opentelemetry/instrumentation/auto_instrumentation
+- name: OTEL_SERVICE_NAME
+  value: {{ index $ 1 | quote }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .endpoint | quote }}
+- name: OTEL_EXPORTER_OTLP_PROTOCOL
+  value: grpc
+# the collector's certificate is signed by the service CA, in the bundle the operator builds
+- name: OTEL_EXPORTER_OTLP_CERTIFICATE
+  value: /etc/ssl/certs/ca-certificates.crt
+- name: OTEL_METRICS_EXPORTER
+  value: none
+- name: OTEL_LOGS_EXPORTER
+  value: none
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{/* =========================================================================
 MLflow (RHOAI 3.5) — workspace = namespace, auth = pod ServiceAccount token
 Usage: include "multi-agents.mlflow.env" (dict "root" $ "experiment" "<name>")
