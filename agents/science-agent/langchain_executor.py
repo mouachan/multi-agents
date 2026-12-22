@@ -52,6 +52,8 @@ from shared.prompts import PromptStore, render
 from shared.streaming import AnswerStream
 
 logger = logging.getLogger(__name__)
+# the MCP client logs every gateway session id at INFO
+logging.getLogger("mcp").setLevel(logging.WARNING)
 
 _user_token: ContextVar[Optional[str]] = ContextVar("lc_user_token", default=None)
 
@@ -215,10 +217,12 @@ class LangChainExecutor(AgentExecutor):
         return lessons
 
     def _model(self, model_key: str) -> ChatOpenAI:
+        # Not streamed: the MaaS (vLLM, Llama 4 tool parser) sends broken tool calls in streaming mode
+        # (a call named after the first letter of the text); the answer is sent once it is complete
         return ChatOpenAI(
             base_url=MODEL_BASE_URL, api_key=model_key or "none", model=MODEL_NAME, temperature=0,
-            max_tokens=self.settings.ogx_max_tokens, timeout=MODEL_TIMEOUT, max_retries=1, streaming=True,
-            stream_usage=True, model_kwargs={"parallel_tool_calls": False},
+            max_tokens=self.settings.ogx_max_tokens, timeout=MODEL_TIMEOUT, max_retries=1, streaming=False,
+            model_kwargs={"parallel_tool_calls": False},
             http_async_client=httpx.AsyncClient(verify=MODEL_TLS_VERIFY, timeout=MODEL_TIMEOUT))
 
     async def checkpointer(self) -> Optional[AsyncPostgresSaver]:
@@ -255,6 +259,8 @@ class LangChainExecutor(AgentExecutor):
             for update in data.values():
                 for msg in (update or {}).get("messages", []):
                     if isinstance(msg, AIMessage):
+                        for bad in msg.invalid_tool_calls:
+                            logger.warning("Model call: invalid tool call %s (%s)", bad.get("name"), bad.get("error"))
                         for key in usage:
                             usage[key] += (msg.usage_metadata or {}).get(key, 0)
                         for call in msg.tool_calls:

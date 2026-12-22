@@ -1174,7 +1174,7 @@ agents:
     framework: LangChain / LangGraph
     image:
       repository: science-agent
-      tag: v3.6.7
+      tag: v3.6.8                     # model calls not streamed (broken tool calls in streaming)
     model: ""          # default: models.reasoning
     logLevel: INFO
     maxSteps: 12       # model calls + tool calls of one answer
