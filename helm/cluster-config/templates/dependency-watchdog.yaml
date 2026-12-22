@@ -28,6 +28,9 @@ rules:
 - apiGroups: [perses.dev]
   resources: [persesdatasources]
   verbs: [get, list, patch]
+- apiGroups: [aihub.opendatahub.io]
+  resources: [catalogs]
+  verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -105,5 +108,39 @@ spec:
                       oc annotate persesdatasource "$name" -n {{ $w.perses.namespace }} watchdog/reconcile-at="$(date +%s)" --overwrite >/dev/null
                     fi
                   done
+              {{- end }}
+              {{- with $w.catalog }}
+              {{- if .enabled }}
+              C="catalog/{{ .name }} -n {{ .namespace }}"
+              field() { oc get $C -o jsonpath="{$1}" 2>/dev/null; }
+              state="$(field .status.activation.state)/$(field .status.activation.reason)"
+              pinned=$(field '.metadata.annotations.watchdog/pinned-digest')
+              last=$(field .status.activation.lastSuccessful.images.catalog)
+              lastb=$(field .status.activation.lastSuccessful.images.benchmark)
+              unpin() { oc patch $C --type=json -p '[{"op":"remove","path":"/spec/catalogDataImageStream"},{"op":"remove","path":"/spec/benchmarkDataImageStream"}]' >/dev/null \
+                && oc annotate $C watchdog/pinned-digest- >/dev/null; }
+              case "$state" in
+                Failed/DataImageInitializationFailed)
+                  if [ -n "$pinned" ]; then
+                    echo "AI hub catalog: activation failed again -> unpinned (another activation)"
+                    unpin
+                  elif [ -z "$(field .spec.catalogDataImageStream)" ] && [ -n "$last" ] \
+                    && [ "$(field .status.activation.requestedImages.catalog)" = "$last" ]; then
+                    echo "AI hub catalog: activation failed with the images of the last successful one -> new activation"
+                    oc patch $C --type=merge -p "{\"spec\":{\"catalogDataImageStream\":\"${last##*@}\",\"benchmarkDataImageStream\":\"${lastb##*@}\"}}" >/dev/null \
+                      && oc annotate $C watchdog/pinned-digest="${last##*@}" --overwrite >/dev/null
+                  else
+                    echo "AI hub catalog: $state with other images or a selection of the administrator: left alone"
+                  fi;;
+                Succeeded/*)
+                  if [ -n "$pinned" ]; then
+                    echo "AI hub catalog: activation succeeded -> unpinned (follows the release default again)"
+                    unpin
+                  else
+                    echo "AI hub catalog: $state"
+                  fi;;
+                *) echo "AI hub catalog: ${state}";;
+              esac
+              {{- end }}
               {{- end }}
 {{- end }}

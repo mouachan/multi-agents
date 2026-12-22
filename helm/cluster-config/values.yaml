@@ -48,6 +48,12 @@ kuadrant:
 #   openTelemetry  "Cert-Manager is not available" at startup -> its webhook refuses the OpenShift
 #                  AI monitoring collector (Monitoring CR ReconcileFailed) although cert-manager runs
 #   perses         a datasource stuck on InvalidConfiguration "... not found" is touched again
+#   catalog        the AI hub catalog controller marks the data activation Failed
+#                  (DataImageInitializationFailed) when the catalog pod cannot start yet after a node
+#                  restart, scales it to zero and never retries: with the images of the last
+#                  successful activation, a new activation is started by pinning that digest
+#                  (spec.catalogDataImageStream, kept by AIHub as an administrator selection), and
+#                  unpinned once it succeeded
 dependencyWatchdog:
   enabled: true
   schedule: "*/5 * * * *"
@@ -62,6 +68,10 @@ dependencyWatchdog:
   perses:
     enabled: true
     namespace: redhat-ods-monitoring
+  catalog:
+    enabled: true
+    name: catalog
+    namespace: rhoai-model-registries
 
 # Console view of the traces (Observe > Traces), a Cluster Observability Operator plugin
 tracingUI:
