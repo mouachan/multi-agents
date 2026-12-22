@@ -72,7 +72,7 @@ metadata:
     opendatahub.io/dashboard: "true"
   annotations:
     openshift.io/display-name: {{ $g.kserve.displayName | quote }}
-    serving.kserve.io/deploymentMode: RawDeployment
+    serving.kserve.io/deploymentMode: Standard         # RawDeployment's name in OpenShift AI 3.6
     security.opendatahub.io/enable-auth: "false"
     # healthy (Argo CD's InferenceService check) before the NeMo config (wave 4) points at it; the
     # former gliner-server is pruned at the end of the sync

@@ -86,9 +86,10 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   rails) is served by OpenShift AI: no OpenShift AI runtime serves GLiNER (vLLM lacks the
   architecture, the guardrails detector runtime serves transformers classifiers with another API),
   so a custom ServingRuntime `gliner-runtime` runs the `gliner-server` image (the API NeMo calls,
-  `POST /v1/extract`) and the InferenceService `gliner-pii` (RawDeployment, CPU, KServe
+  `POST /v1/extract`) and the InferenceService `gliner-pii` (Standard mode, CPU, KServe
   authentication off, NetworkPolicy: this namespace only) gets the model files from
-  `hf://urchade/gliner_multi_pii-v1:<revision>`; the tokenizer of its encoder still comes from
+  `hf://urchade/gliner_multi_pii-v1:<revision>`; NeMo calls its predictor on port 8080 (KServe
+  makes that Service headless); the tokenizer of its encoder still comes from
   Hugging Face at start. A PostSync Job registers it in the Model Registry (AI hub > Models)
   through the registry route. `guardrails.gliner.serving: deployment` keeps the former Deployment.
 * Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
