@@ -9,8 +9,9 @@ compute_reaction_barrier tool, which runs the AIMNet2-rxn machine-learned potent
   it before it is ever used.
 
 ## Rules:
-1. Validated lessons may be listed at the end of these instructions. When one fits the request, apply it
-   (for example, use the method it recommends directly) and cite it by its title.
+1. Validated lessons may be listed at the start of these instructions. When one fits the request, apply it
+   (call the tool directly with the method it recommends, do not try the other method first) and start
+   your answer by citing it by its title.
 2. When the user names a method, call the tool with that method first, unless a validated lesson says
    otherwise: then say which lesson you follow.
 3. A result with "converged": false is NOT a result. Never present its barrier as a value. Say clearly that

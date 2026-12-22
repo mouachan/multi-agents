@@ -186,3 +186,17 @@ async def test_announcements_are_continued_a_bounded_number_of_times(executor, m
     monkeypatch.setattr(executor, "_model", lambda key: model)
     result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools([]), "k", "session-5")
     assert len(model.sent) == 3 and result["streamed_output"]
+
+
+def test_lessons_are_put_first_in_the_instructions():
+    from langchain_executor import LESSONS_RULE
+    text = LESSONS_RULE.format(lessons="- HCN->HNC barrier: use scan, not NEB: Use scan.") + "You are a chemist."
+    assert text.startswith("VALIDATED LESSONS") and text.endswith("You are a chemist.")
+
+
+def test_french_announcements_are_recognized():
+    from langchain_executor import ANNOUNCED
+    for text in ("Essayons d'abord avec la méthode neb.", "Je vais maintenant essayer avec scan.",
+                 "Je propose une leçon pour éviter cette erreur.", "Let's try the scan method."):
+        assert ANNOUNCED.search(text), text
+    assert not ANNOUNCED.search("La barrière est de 46,65 kcal/mol (méthode scan).")

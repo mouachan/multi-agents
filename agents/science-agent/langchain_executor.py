@@ -72,12 +72,15 @@ MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS", "12"))         # model calls + tool
 ANNOUNCED = re.compile(r"\b(I will now|I'll now|I will (?:try|run|call|use|compute|retry|propose)|I'll (?:try|propose)|"
                        r"let me (?:try|run|call|use|compute|propose)|I (?:now )?propose a lesson|"
                        r"je vais (?:maintenant |donc )?(?:essayer|relancer|lancer|utiliser|calculer|appeler|refaire|proposer)|"
-                       r"je (?:vous )?propose (?:une|la) leçon|je relance|nous allons (?:essayer|relancer|utiliser|proposer))\b", re.I)
+                       r"je (?:vous )?propose (?:une|la) leçon|je relance|nous allons (?:essayer|relancer|utiliser|proposer)|"
+                       r"essayons|commençons|je vais commencer|let's (?:try|start|use|run))\b", re.I)
 ACT_NOW = "Do it now: make the tool call you just announced, in this turn, instead of describing it."
 ANNOUNCED_RETRIES = 2
 
-LESSONS_RULE = ("\n\nValidated lessons from earlier work (approved by a person). Apply those that fit the "
-                "request and cite the lesson you used by its title:\n{lessons}")
+# First in the system prompt: Llama skipped them at its end
+LESSONS_RULE = ("VALIDATED LESSONS (learnt from earlier mistakes, approved by a person). They take precedence: "
+                "when one fits the request, follow it (e.g. call the tool directly with the method it recommends) "
+                "and start your answer by citing it by its title.\n{lessons}\n\n")
 
 
 class LangChainExecutor(AgentExecutor):
@@ -132,8 +135,9 @@ class LangChainExecutor(AgentExecutor):
             lessons = await self._validated_lessons(tools, checked_input.text, updater)
             tools = [t for t in tools if t.name != LESSONS_TOOL]      # read by this code, not by the model
             if lessons:
-                instructions += LESSONS_RULE.format(lessons="\n".join(
-                    f"- {lesson['title']}: {lesson['lesson']}" for lesson in lessons))
+                instructions = LESSONS_RULE.format(lessons="\n".join(
+                    f"- {lesson['title']}: {lesson['lesson']}" for lesson in lessons)) + instructions
+                logger.info("Validated lessons applied: %s", [lesson["title"] for lesson in lessons])
             result = await self._answer(updater, instructions, checked_input.text, tools, model_key,
                                         context.context_id)
 
