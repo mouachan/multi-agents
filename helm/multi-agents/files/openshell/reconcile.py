@@ -21,8 +21,9 @@ For each sandbox:
   network rules differ         updated live (UpdateConfig), the sandbox keeps running
   Stopped / Error / Completed  started: a lost pod (node restart, eviction) stops the sandbox, the
                                restart policy only covers exits of the agent process
-  Ready, /health unanswered    stopped and started, when its process has run for a while and two
-                               probes through the service URL failed
+  Ready, /health unanswered    stopped and started, when its process has run for a while, two
+                               probes through the service URL failed and it still does not answer
+                               after RECOVER_SECONDS (a pod being replaced comes back by itself)
   service exposure missing     exposed again
 Secrets are never logged: the environment is logged by name only. Exit code 1 when an item failed
 (after trying all of them), so the CronJob shows it.
@@ -58,6 +59,9 @@ SERVICE_GATEWAY = os.getenv("OPENSHELL_SERVICE_GATEWAY", "openshell.openshell.sv
 RPC_TIMEOUT = float(os.getenv("OPENSHELL_RPC_TIMEOUT", "180"))      # a delete takes ~30 s
 READY_TIMEOUT = float(os.getenv("READY_TIMEOUT", "600"))
 HEALTH_GRACE_SECONDS = int(os.getenv("HEALTH_GRACE_SECONDS", "180"))
+# A pod being replaced (deleted, evicted) answers within a minute or two, while the gateway still
+# shows the start time of the previous process: waited for before a restart
+RECOVER_SECONDS = int(os.getenv("RECOVER_SECONDS", "120"))
 HASH_LABEL = "spec-hash"
 
 TLS = {"skip": "NETWORK_TLS_MODE_SKIP", "terminate": "NETWORK_TLS_MODE_TERMINATE",
@@ -240,6 +244,18 @@ class Reconciler:
             time.sleep(5)
         return False
 
+    def recovers(self, sbx) -> bool:
+        """Whether /health answers within RECOVER_SECONDS."""
+        deadline = time.time() + RECOVER_SECONDS
+        while time.time() < deadline:
+            time.sleep(10)
+            try:
+                if self.http.get(service_url(sbx) + "health").status_code == 200:
+                    return True
+            except Exception:
+                pass
+        return False
+
     def sandbox(self, sbx: Dict[str, Any]) -> None:
         name, workspace = sbx["name"], sbx["workspace"]
         with open(sbx["policyFile"]) as f:
@@ -286,7 +302,10 @@ class Reconciler:
             return
         started = current.status.main_process_started_time.ToSeconds()
         if started and time.time() - started > HEALTH_GRACE_SECONDS and not self.healthy(sbx):
-            return self.restart(sbx, "Ready but /health does not answer")
+            if self.recovers(sbx):
+                log.info("sandbox %s: /health answers again (its pod was being replaced)", name)
+            else:
+                return self.restart(sbx, "Ready but /health does not answer")
         log.info("sandbox %s: ready, %s (restarts: %d)", name, service_url(sbx), current.status.restart_count)
 
     def prune(self, p: Dict[str, str]) -> None:
