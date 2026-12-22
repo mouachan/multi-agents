@@ -451,7 +451,7 @@ backend:
   # Image
   image:
     repository: backend
-    tag: v3.6.4-1                   # science agent: lessons API, A2A science profile (empty = global.imageTag)
+    tag: v3.6.4-2                   # science agent: lessons API, restarting agent message (empty = global.imageTag)
 
   # Service
   service:

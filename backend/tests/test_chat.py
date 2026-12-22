@@ -139,3 +139,13 @@ async def test_the_lessons_of_the_agents_final_message_reach_the_done_event(monk
 
     events = [event async for event in a2a.stream("http://science-agent.test:8090", "x", context_id="session_x")]
     assert events[-1]["type"] == "done" and events[-1]["lessons_proposed"] == [LESSON]
+
+
+def test_a_restarting_agent_is_said_so_not_the_raw_http_error():
+    from types import SimpleNamespace
+    from app.services.chat.turn import agent_error_message
+    profile = SimpleNamespace(name="Science Agent", name_fr="Agent Science")
+    raw = "HTTP Error 412: Client error '412 Precondition Failed' for url 'https://openshell.openshell.svc.cluster.local:8080'"
+    assert agent_error_message(RuntimeError(raw), profile, "fr").startswith("L'agent Agent Science redémarre")
+    assert agent_error_message(RuntimeError("HTTP Error 404: Client error '404 Not Found'"), profile, "en").startswith("The Science Agent is restarting")
+    assert agent_error_message(RuntimeError("Agent error: quota"), profile, "fr") == "Agent error: quota"

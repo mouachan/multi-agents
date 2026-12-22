@@ -37,6 +37,14 @@ from app.services.turn_trace import TurnTrace
 
 logger = logging.getLogger(__name__)
 
+# The agent's endpoint answers but the agent is not there: an OpenShell sandbox being (re)created
+# (gateway 404 / 412) or a pod restarting (502 / 503). Shown instead of the raw HTTP error.
+AGENT_RESTARTING = re.compile(r"\b(?:HTTP Error|status code:?|Error code:?)\s*(404|412|502|503)\b|'(404|412|502|503) [A-Z]", re.I)
+RESTARTING_MESSAGES = {
+    "fr": "L'agent {name} redémarre (son environnement d'exécution est en cours de création). Réessayez dans une minute.",
+    "en": "The {name} is restarting (its runtime environment is being created). Try again in a minute.",
+}
+
 FORWARDED_EVENTS = {"tool_call", "tool_result", "text_delta", "text_replace", "a2a", "guardrails", "governance"}
 LESSON_FIELDS = ("id", "title", "lesson", "evidence")   # of a lesson proposed by the science agent
 
@@ -48,6 +56,14 @@ _CALL = rf"{_TOOL}\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
 _TEXT_TOOL_CALLS = re.compile(rf"\\?\[\s*{_CALL}(?:\s*,\s*{_CALL})*\s*,?\s*\\?\]", re.DOTALL)
 _JSON_TOOL_CALL = re.compile(r'\[?\s*\{\s*"name"\s*:\s*"\w+"\s*,\s*"(?:arguments|parameters)"\s*:\s*\{[^}]*\}\s*\}\s*\]?',
                              re.DOTALL)
+
+
+def agent_error_message(error: Exception, profile, language: str) -> str:
+    """What the user reads when the agent call fails: a restarting agent is said so, the rest as is."""
+    if AGENT_RESTARTING.search(str(error)):
+        lang = language if language in RESTARTING_MESSAGES else "fr"
+        return RESTARTING_MESSAGES[lang].format(name=profile.name_fr if lang == "fr" else profile.name)
+    return str(error)
 
 
 def clean_for_display(text: str) -> str:
@@ -137,7 +153,7 @@ async def _turn(db, session: ChatSession, message: str, user: User, trace: TurnT
                 done = event
     except Exception as e:
         logger.exception("Chat turn with %s failed", profile.id)
-        yield {"type": "error", "message": str(e)}
+        yield {"type": "error", "message": agent_error_message(e, profile, language)}
         return
 
     answer = done.get("output", "")

@@ -47,9 +47,9 @@ agents:
   # sessions in PostgreSQL, lessons validated by a person (science.*, mcp.science, mcp.memory)
   science:
     enabled: true
-    # GLM 5.3 Flash (second MaaS, models.maas.extraProviders): best of the comparison of 2026-12-22
-    # (13/13, no text tool call); llama-scout-17b needed continuations, gpt-oss-120b invented a result
-    model: glm-53-flash
+    # glm-53-flash (second MaaS) was the best of the comparison of 2026-12-22, but the cluster MaaS of
+    # OpenShift AI 3.6 cannot route a name with "/" (ExternalModel modelName ignored by its router,
+    # ai-gateway-payload-processing#451): back on it once fixed
 
 mcp:
   useMCPServerCR: true
