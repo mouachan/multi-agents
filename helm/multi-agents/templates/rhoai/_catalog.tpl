@@ -71,8 +71,12 @@ The YAML of the form leaves the configuration as `<NAME>` placeholders: replace 
 | `{{ .name }}` | `{{ .defaultValue }}` |
 {{- end }}
 
+{{ with $runtime.prerequisites.secrets -}}
 The credentials come from the platform's secrets, already referenced:
-{{- range $runtime.prerequisites.secrets }} `{{ .name }}`{{ end }}.
+{{- range . }} `{{ .name }}`{{ end }}.
+{{- else -}}
+The server reads no secret of the platform.
+{{- end }}
 
 ## Governance
 {{- if $secured }}
@@ -95,7 +99,8 @@ Authentication is disabled in this deployment: the tools are not filtered per us
 {{- end -}}
 
 {{- /* Agent README: skills, how it works, security and governance, license.
-       Context: root, name, agent (rhoaiCatalog.agents entry), tools (MCP tools by server) */ -}}
+       Context: root, name, agent (rhoaiCatalog.agents entry; modelAccess: how the agent calls the
+       model, when not through OGX), tools (MCP tools by server) */ -}}
 {{- define "multi-agents.catalog.agentReadme" -}}
 {{- $root := .root -}}
 {{- $ns := include "multi-agents.namespace" $root -}}
@@ -106,7 +111,7 @@ Authentication is disabled in this deployment: the tools are not filtered per us
 
 ## How it works
 - **Protocol:** A2A (a2a-sdk), JSON-RPC with SSE streaming on port 8090 — agent card `{{ include "multi-agents.agent.url" (dict "root" .root "name" .name) }}/.well-known/agent-card.json`
-- **Model:** `{{ $model }}` through Models-as-a-Service, with the OGX Responses API; prompts versioned in MLflow
+- **Model:** `{{ $model }}` through Models-as-a-Service, {{ .agent.modelAccess | default "with the OGX Responses API" }}; prompts versioned in MLflow
 - **Traceability:** each chat turn is one MLflow trace (orchestrator → A2A → agent → LLM and tool spans), also stored with the conversation
 {{- with index $root.Values.auth.agentTools .name }}
 

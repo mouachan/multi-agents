@@ -1,0 +1,97 @@
+# OpenShell policy of the science agent's sandbox (agents.runtime=openshell; openshell/README.md).
+# A Helm template (tpl, values of helm/multi-agents: hosts of the release, service network), applied
+# by the OpenShell reconciler: the network rules change live on the running sandbox, the filesystem,
+# Landlock and process rules at its creation (the reconciler recreates it when they change).
+#
+# The science agent is written with LangChain / LangGraph: unlike the other agents it does not go
+# through OGX, it calls what it needs itself, and only that:
+# - Network, deny by default:
+#   - the MaaS gateway of OpenShift AI, chat completions only (the model, with the user's MaaS key);
+#     HTTPS relayed without inspection (tls: skip: the proxy would have to trust the gateway's
+#     certificate), the route's public address (exact name)
+#   - the MCP Gateway in the cluster (the tools, with the user's token: rights per tool and NeMo
+#     checks of the arguments and results there), Streamable HTTP on /mcp, inspected
+#   - PostgreSQL, raw TCP (protocol tcp): its own account, limited to the schema of its sessions
+#   - NeMo Guardrails (/v1/checks), MLflow (prompts, traces) and the SPIRE OIDC discovery keys (the
+#     backend's JWT-SVID), as the other agents
+#   OpenShell answers DNS for these exact names only (no search domain: FQDNs); the in-cluster ones
+#   must resolve in the service network (allowed_ips).
+# - Filesystem (Landlock, hard requirement): the system and the image's Python environment
+#   (/opt/app-root: virtualenv, code, prompt files) read-only; /sandbox and /tmp writable.
+# - Process: the unprivileged sandbox user.
+version: 1
+
+filesystem_policy:
+  include_workdir: false
+  read_only: [/usr, /lib, /lib64, /etc, /proc, /dev/urandom, /opt/app-root]
+  read_write: [/sandbox, /tmp, /dev/null]
+
+landlock:
+  compatibility: hard_requirement
+
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+
+network_policies:
+  maas:
+    endpoints:
+      - host: {{ .maas.host }}
+        port: {{ .maas.port }}
+        tls: skip
+    binaries:
+      - path: /usr/bin/python3.12
+  mcp_gateway:
+    endpoints:
+      - host: {{ .mcpGateway.host }}
+        port: {{ .mcpGateway.port }}
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: POST, path: /mcp}
+          - allow: {method: GET, path: /mcp}
+          - allow: {method: DELETE, path: /mcp}
+        allowed_ips: {{ .serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+  postgres:
+    endpoints:
+      - host: {{ .postgres.host }}
+        port: {{ .postgres.port }}
+        protocol: tcp
+        allowed_ips: {{ .serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- with .guardrails }}
+  guardrails:
+    endpoints:
+      - host: {{ .host }}
+        port: {{ .port }}
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: POST, path: /v1/checks}
+        allowed_ips: {{ $.serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- end }}
+{{- with .mlflow }}
+  mlflow:
+    endpoints:
+      - host: {{ .host }}
+        port: {{ .port }}
+        tls: skip
+        allowed_ips: {{ $.serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- end }}
+{{- with .jwks }}
+  spire_oidc:
+    endpoints:
+      - host: {{ .host }}
+        port: {{ .port }}
+        tls: skip
+        allowed_ips: {{ $.serviceNetwork | toJson }}
+    binaries:
+      - path: /usr/bin/python3.12
+{{- end }}

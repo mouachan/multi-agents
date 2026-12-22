@@ -1,6 +1,7 @@
 import {
-  Building2, Info, Network, PackageX, ShieldCheck, Truck, type LucideIcon,
+  Atom, Building2, Info, Network, PackageX, ShieldCheck, Truck, type LucideIcon,
 } from 'lucide-react'
+import type { AgentAccess, ChatAgent } from '../types/chat'
 
 /**
  * Visual identity of the agents (icons + accent classes). Names and descriptions come
@@ -41,23 +42,28 @@ const ACCENTS: Record<string, AgentAccent> = {
     solid: 'bg-teal-600 text-white', soft: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
     text: 'text-teal-600 dark:text-teal-400', ring: 'ring-teal-500/40', dot: 'bg-teal-500', stroke: 'stroke-teal-500',
   },
+  violet: {
+    solid: 'bg-violet-600 text-white', soft: 'bg-violet-500/10 text-violet-700 dark:text-violet-300',
+    text: 'text-violet-600 dark:text-violet-400', ring: 'ring-violet-500/40', dot: 'bg-violet-500', stroke: 'stroke-violet-500',
+  },
 }
 
 interface AgentVisual {
   icon: LucideIcon
   accent: AgentAccent
   short: string
-  /** Business area of the agent (for the postal profiles sharing one A2A agent) */
-  domain: 'orchestrator' | 'claims' | 'tenders' | 'postal'
+  /** Access the user needs to talk to the agent (the postal profiles share one A2A agent); none for the orchestrator */
+  access: AgentAccess | null
 }
 
 const VISUALS: Record<string, AgentVisual> = {
-  orchestrator: { icon: Network, accent: ACCENTS.brand, short: 'HUB', domain: 'orchestrator' },
-  claims: { icon: ShieldCheck, accent: ACCENTS.emerald, short: 'SI', domain: 'claims' },
-  tenders: { icon: Building2, accent: ACCENTS.amber, short: 'AO', domain: 'tenders' },
-  courrier_reclamation: { icon: PackageX, accent: ACCENTS.rose, short: 'CR', domain: 'postal' },
-  courrier_info: { icon: Info, accent: ACCENTS.sky, short: 'IP', domain: 'postal' },
-  courrier_suivi: { icon: Truck, accent: ACCENTS.teal, short: 'SC', domain: 'postal' },
+  orchestrator: { icon: Network, accent: ACCENTS.brand, short: 'HUB', access: null },
+  claims: { icon: ShieldCheck, accent: ACCENTS.emerald, short: 'SI', access: 'claims' },
+  tenders: { icon: Building2, accent: ACCENTS.amber, short: 'AO', access: 'tenders' },
+  courrier_reclamation: { icon: PackageX, accent: ACCENTS.rose, short: 'CR', access: 'postal' },
+  courrier_info: { icon: Info, accent: ACCENTS.sky, short: 'IP', access: 'postal' },
+  courrier_suivi: { icon: Truck, accent: ACCENTS.teal, short: 'SC', access: 'postal' },
+  science: { icon: Atom, accent: ACCENTS.violet, short: 'SCI', access: 'science' },
 }
 
 export function agentVisual(agentId?: string | null): AgentVisual {
@@ -65,6 +71,9 @@ export function agentVisual(agentId?: string | null): AgentVisual {
 }
 
 export const KNOWN_AGENT_IDS = Object.keys(VISUALS).filter((id) => id !== 'orchestrator')
+
+/** Agents reached only through the chat: no cases, no page of their own */
+export const CHAT_AGENTS: ChatAgent[] = ['science']
 
 /** The tools of each MCP server (same list as agents/shared/ogx_client.py) */
 const SERVER_TOOLS: Record<string, string[]> = {
@@ -76,6 +85,8 @@ const SERVER_TOOLS: Record<string, string[]> = {
   'postal-server': ['list_reclamations', 'get_reclamation', 'get_reclamation_documents', 'get_reclamation_statistics'],
   'tracking-server': ['get_tracking'],
   'sandbox-server': ['run_python'],
+  'science-server': ['compute_reaction_barrier'],
+  'memory-server': ['search_lessons', 'propose_lesson'],
 }
 
 /** MCP servers shown in the topology (keys match the tool-display config). */

@@ -11,6 +11,8 @@ Desired state in ConfigMap openshell-reconciler (desired.json):
     (openshell/policies/<agent>-policy.yaml), its port exposed through the gateway (bearer
     passthrough), and NetworkPolicies letting the sandbox supervisors (which carry the agents' egress,
     namespace of the gateway) reach OGX and NeMo here. MLflow and SPIRE admit every namespace.
+    The science agent (LangChain) also gets the password of its PostgreSQL account (envFiles) and
+    calls the MaaS gateway, the MCP Gateway and PostgreSQL itself (no NetworkPolicy selects them).
 The pods only mount Secrets and ConfigMaps: their ServiceAccount has no Kubernetes API access.
 */}}
 {{- $ns := include "multi-agents.namespace" . }}
@@ -27,6 +29,7 @@ The pods only mount Secrets and ConfigMaps: their ServiceAccount has no Kubernet
 {{- end }}
 {{- $policies := dict }}
 {{- $tokens := list }}
+{{- $scienceDb := false }}
 {{- if $openshellAgents }}
 {{- $_ := set $desired "workspaces" (list $agentsOs.workspace) }}
 {{- /* endpoints of the policies: exact FQDNs (no DNS search domain in a sandbox) */}}
@@ -43,7 +46,11 @@ The pods only mount Secrets and ConfigMaps: their ServiceAccount has no Kubernet
 {{- if .Values.spiffe.enabled }}
 {{- $_ := set $ctx "jwks" (include "multi-agents.openshell.endpoint" $agentsOs.spiffe.jwksUrl | fromJson) }}
 {{- end }}
-{{- range $agentName := list "claims" "tenders" "postal" }}
+{{- /* what the science agent (LangChain) calls itself: the MaaS gateway, the MCP Gateway, PostgreSQL */}}
+{{- $_ := set $ctx "maas" (include "multi-agents.openshell.endpoint" (include "multi-agents.maas.chatUrl" .) | fromJson) }}
+{{- $_ := set $ctx "mcpGateway" (include "multi-agents.openshell.endpoint" (include "multi-agents.mcpGateway.url" .) | fromJson) }}
+{{- $_ := set $ctx "postgres" (dict "host" (printf "postgresql.%s.svc.cluster.local" $ns) "port" 5432) }}
+{{- range $agentName := splitList " " (include "multi-agents.agentNames" .) }}
 {{- $agent := index $.Values.agents $agentName }}
 {{- if $agent.enabled }}
 {{- $app := printf "%s-agent" $agentName }}
@@ -61,6 +68,10 @@ The pods only mount Secrets and ConfigMaps: their ServiceAccount has no Kubernet
 {{- $_ := set $env "MLFLOW_DISABLE_TELEMETRY" "true" }}
 {{- $_ := set $envFiles "MLFLOW_TRACKING_TOKEN" (dict "path" (printf "/etc/openshell/agents/%s/token" $app)) }}
 {{- $tokens = append $tokens $app }}
+{{- end }}
+{{- if eq $agentName "science" }}
+{{- $_ := set $envFiles "SESSIONS_DB_PASSWORD" (dict "path" "/etc/openshell/science-db/sessions-password") }}
+{{- $scienceDb = true }}
 {{- end }}
 {{- if $.Values.spiffe.enabled }}
 {{- $_ := set $env "SPIFFE_JWKS_URL" $agentsOs.spiffe.jwksUrl }}
@@ -149,7 +160,7 @@ spec:
 {{- end }}
 {{- end }}
 {{- end }}
-{{- $pod := dict "root" $ "name" $name "issuer" $issuer "tokens" $tokens "openshellAgents" $openshellAgents }}
+{{- $pod := dict "root" $ "name" $name "issuer" $issuer "tokens" $tokens "openshellAgents" $openshellAgents "scienceDb" $scienceDb }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -229,6 +240,9 @@ spec:
     {{- range .tokens }}
     - {name: {{ . }}-token, mountPath: /etc/openshell/agents/{{ . }}, readOnly: true}
     {{- end }}
+    {{- if .scienceDb }}
+    - {name: science-db, mountPath: /etc/openshell/science-db, readOnly: true}
+    {{- end }}
     {{- end }}
   volumes:
   - name: client
@@ -243,6 +257,10 @@ spec:
   {{- range .tokens }}
   - name: {{ . }}-token
     secret: {secretName: {{ . }}-token, items: [{key: token, path: token}]}
+  {{- end }}
+  {{- if .scienceDb }}
+  - name: science-db
+    secret: {secretName: {{ $root.Values.science.database.secret }}, items: [{key: sessions-password, path: sessions-password}]}
   {{- end }}
   {{- end }}
 {{- end }}

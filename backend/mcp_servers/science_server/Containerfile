@@ -1,0 +1,13 @@
+# MCP server science-server. Build from backend/mcp_servers (the context holds shared/):
+#   podman build --platform linux/amd64 -f science_server/Containerfile -t <registry>/science-server:<tag> .
+FROM registry.access.redhat.com/ubi9/python-312:latest
+
+WORKDIR /opt/app-root/src
+COPY shared/requirements.txt shared-requirements.txt
+RUN pip install --no-cache-dir -r shared-requirements.txt
+
+COPY shared/ shared/
+COPY science_server/server.py .
+
+EXPOSE 8080
+CMD ["python", "server.py"]

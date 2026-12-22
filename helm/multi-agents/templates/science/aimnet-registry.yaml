@@ -1,0 +1,81 @@
+{{- $a := .Values.science.aimnet }}
+{{- if and $a.enabled $a.registry.enabled }}
+{{- /*
+Registers the AIMNet2 model served by KServe in the OpenShift AI Model Registry (AI hub > Models):
+registered model, version and artifact with the storage URI of the InferenceService. Idempotent:
+what exists is kept. The registry Service only admits the routers, so the Job goes through its
+route; its kube-rbac-proxy checks "get services/<registry>" in the registry namespace.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $r := $a.registry }}
+{{- $name := "aimnet-registry" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $ns }}-{{ $name }}
+  namespace: {{ $r.namespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+- apiGroups: [""]
+  resources: [services]
+  resourceNames: [{{ $r.service }}]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $ns }}-{{ $name }}
+  namespace: {{ $r.namespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $ns }}-{{ $name }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $name }}
+  namespace: {{ $ns }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+    "argocd.argoproj.io/hook": PostSync
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ $name }}
+      containers:
+      {{- include "multi-agents.modelRegistry.container" (dict "root" . "registry" $r "uri" $a.storageUri
+            "title" $a.displayName "format" "aimnet2"
+            "description" "machine-learned interatomic potential for reactions (energies and forces, CPU), reaction barriers of the science agent; code MIT"
+            "versionDescription" "Served by KServe (InferenceService, custom ServingRuntime aimnet-runtime)") | nindent 6 }}
+{{- end }}

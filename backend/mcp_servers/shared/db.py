@@ -40,13 +40,15 @@ def plain(value: Any) -> Any:
     return value
 
 
-def _run(sql: str, params: Dict[str, Any], commit: bool = False):
+def _run(sql: str, params: Dict[str, Any], commit: bool = False, returning: bool = False):
     with engine.connect() as connection:
         result = connection.execute(text(sql), params)
+        rows = [{key: plain(value) for key, value in row._mapping.items()} for row in result] \
+            if returning or not commit else None
         if commit:
             connection.commit()
-            return result.rowcount
-        return [{key: plain(value) for key, value in row._mapping.items()} for row in result]
+            return rows if returning else result.rowcount
+        return rows
 
 
 async def fetch_all(sql: str, **params) -> List[Row]:
@@ -61,6 +63,12 @@ async def fetch_one(sql: str, **params) -> Optional[Row]:
 async def execute(sql: str, **params) -> int:
     """A write (INSERT, UPDATE, DELETE), committed; returns the number of rows changed."""
     return await asyncio.to_thread(_run, sql, params, True)
+
+
+async def insert_returning(sql: str, **params) -> Optional[Row]:
+    """A write with a RETURNING clause, committed; returns the first row it returned."""
+    rows = await asyncio.to_thread(_run, sql, params, True, True)
+    return rows[0] if rows else None
 
 
 def wait_for_database(attempts: int = 10, delay: float = 3.0) -> None:

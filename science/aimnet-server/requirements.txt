@@ -1,0 +1,5 @@
+# torch comes from the CPU wheel index (see the Containerfile): no CUDA libraries in the image
+aimnet[ase]==0.2.6             # AIMNet2 calculators (MIT); weights downloaded by KServe, not in the image
+fastapi>=0.115
+uvicorn>=0.30
+prometheus-client>=0.20        # /metrics (OpenShift AI Models dashboard)

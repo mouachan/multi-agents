@@ -35,7 +35,9 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-DOMAINS = ("claims", "tenders", "postal")  # app/domains; one A2A agent each: <domain>-agent
+# The agents an access profile can grant, one A2A agent each (<name>-agent): the business domains
+# (app/domains), and the science chat agent, which has no cases (only conversations and lessons)
+DOMAINS = ("claims", "tenders", "postal", "science")
 SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 K8S_API = "https://kubernetes.default.svc"
 MCP_TOOLS_GROUP = "mcp.multi-agents.io"   # RBAC resource "tools" of the MCP Gateway AuthPolicy

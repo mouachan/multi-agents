@@ -134,6 +134,31 @@ MLflow (8443) and DNS only. The agent never calls the MCP Gateway or the models 
 The Sandbox controller creates the headless Service `<agent>`: the agent URLs do not change.
 Argo CD waits for the Sandbox `Ready` condition (health check in `gitops/apps/files`).
 
+## 4c. Science agent (LangChain / LangGraph)
+
+A chat agent of another framework behind the same A2A contract (`agents/science-agent`): the backend
+and the chat do not see the difference. Values: `agents.science`, `mcp.science`, `mcp.memory`,
+`science.*` (all enabled in `values-rhoai36.yaml`).
+
+- **Model**: `ChatOpenAI` on the MaaS gateway (`/v1/chat/completions`) with the user's MaaS key (profile
+  `research`, its own token quota), not through OGX.
+- **Tools**: `langchain-mcp-adapters` on the in-cluster MCP Gateway with the user's token (rights per
+  tool, NeMo checks of `memory`): `compute_reaction_barrier` (`science-server`), `search_lessons` and
+  `propose_lesson` (`memory-server`). Only the tools of `allowed_tools` are offered.
+- **Chemistry**: AIMNet2-rxn served by OpenShift AI (`templates/science/aimnet-kserve.yaml`): custom
+  runtime template "AIMNet2 ServingRuntime for KServe", InferenceService `aimnet-rxn` on the hardware
+  profile `cpu-model-serving`, weights downloaded by the storage-initializer (never in the image),
+  Model Registry entry `aimnet2-rxn`, metrics in the Models dashboard (`kserve_vllm:*`). The whole
+  calculation (relaxed scan or NEB) runs in the predictor: `science-server` calls it once.
+- **Sessions**: LangGraph `AsyncPostgresSaver`, thread = the chat session id (the backend's, owned by the
+  user), schema `science_sessions` owned by its own account; the tables are created by the `science-db`
+  PostSync Job (`setup_sessions.py`), never by the agent. Deleting the sandbox keeps the session.
+- **Lessons**: table `science_lessons`; `memory-server` has its own account (SELECT, INSERT only). The
+  agent's code (not the model) reads the validated lessons before each answer; a proposed lesson is shown
+  in the chat with Validate / Reject (backend `/api/v1/lessons`, decision logged on the MLflow trace).
+- **Sandbox**: its own OpenShell policy (`openshell/policies/science-agent-policy.yaml`): MaaS gateway,
+  MCP Gateway, PostgreSQL (`protocol: tcp`), NeMo, MLflow, SPIRE, nothing else.
+
 ## 5. Models-as-a-Service
 
 * Gateway `maas-default-gateway` (openshift-ingress, class `openshift-default`), Route

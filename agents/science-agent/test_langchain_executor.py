@@ -1,0 +1,154 @@
+"""The LangChain executor of the science agent: a scripted model and stub MCP tools, the real LangGraph
+agent and an in-memory session store. Run in the science-agent image:
+    podman run --rm <image> python -m pytest -q -p no:cacheprovider test_langchain_executor.py
+"""
+import json
+from types import SimpleNamespace
+from typing import Any, List
+
+import pytest
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.tools import StructuredTool
+from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import Field
+
+import langchain_executor
+from langchain_executor import LESSONS_TOOL, LangChainExecutor
+
+NEB = {"barrier_kcal_mol": 110.2, "converged": False, "steps": 100, "warning": "NOT CONVERGED"}
+SCAN = {"barrier_kcal_mol": 46.65, "converged": True, "published": {"barrier_kcal_mol": [44.5, 48.2]}}
+LESSON = {"id": "0b5c", "title": "HCN->HNC barrier: use scan, not NEB", "lesson": "Use scan.", "evidence": "neb 100 steps",
+          "status": "proposed"}
+
+
+class ScriptedModel(BaseChatModel):
+    """Answers with the given messages in order; records what it was sent."""
+    replies: List[AIMessage]
+    sent: List[Any] = Field(default_factory=list)
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        self.sent.append(messages)
+        return ChatResult(generations=[ChatGeneration(message=self.replies.pop(0))])
+
+
+def call(name: str, i: int, **args) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call-{i}"}])
+
+
+def stub_tools(calls: list):
+    async def compute_reaction_barrier(reaction: str, method: str) -> str:
+        """Barrier."""
+        calls.append(("compute_reaction_barrier", method))
+        return json.dumps(SCAN if method == "scan" else NEB)
+
+    async def propose_lesson(title: str, lesson: str, evidence: str) -> str:
+        """Lesson."""
+        calls.append(("propose_lesson", title))
+        return json.dumps({"success": True, "lesson": LESSON})
+
+    return [StructuredTool.from_function(coroutine=f, name=f.__name__) for f in (compute_reaction_barrier, propose_lesson)]
+
+
+class Updater:
+    def __init__(self):
+        self.statuses, self.artifacts = [], []
+
+    async def update_status(self, state, message):
+        self.statuses.append(json.loads(json.dumps(dict(message.metadata))) if message.HasField("metadata") else {})
+
+    async def add_artifact(self, parts, **kwargs):
+        self.artifacts.append(parts[0].text)
+
+
+@pytest.fixture
+def executor(monkeypatch):
+    agent = LangChainExecutor.__new__(LangChainExecutor)
+    agent.settings = SimpleNamespace(ogx_max_tokens=512, guardrails_buffer_output=False)
+    agent.guardrails = SimpleNamespace(enabled=False)
+    saver = InMemorySaver()
+
+    async def checkpointer():
+        return saver
+    agent.checkpointer = checkpointer
+    return agent
+
+
+async def test_a_failed_method_is_corrected_and_a_lesson_proposed(executor, monkeypatch):
+    model = ScriptedModel(replies=[
+        call("compute_reaction_barrier", 1, reaction="HCN->HNC", method="neb"),
+        call("compute_reaction_barrier", 2, reaction="HCN->HNC", method="scan"),
+        call("propose_lesson", 3, title=LESSON["title"], lesson="Use scan.", evidence="neb 100 steps"),
+        AIMessage(content="NEB did not converge. With scan: 46.65 kcal/mol, within 44.5-48.2."),
+    ])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    calls, updater = [], Updater()
+    result = await executor._answer(updater, "instructions", "Calcule la barrière avec NEB", stub_tools(calls),
+                                    "user-key", "session-1")
+    assert calls == [("compute_reaction_barrier", "neb"), ("compute_reaction_barrier", "scan"),
+                     ("propose_lesson", LESSON["title"])]
+    assert result["streamed_output"].startswith("NEB did not converge")
+    assert [c["name"] for c in result["tool_calls"]] == ["compute_reaction_barrier", "compute_reaction_barrier",
+                                                         "propose_lesson"]
+    assert result["lessons_proposed"] == [{k: LESSON[k] for k in ("id", "title", "lesson", "evidence")}]
+    events = [(s["event"], s["name"], s.get("server")) for s in updater.statuses]
+    assert events[:2] == [("tool_call", "compute_reaction_barrier", "science-server"),
+                          ("tool_result", "compute_reaction_barrier", "science-server")]
+    assert ("tool_result", "propose_lesson", "memory-server") in events
+    assert json.loads(updater.statuses[0]["arguments"]) == {"reaction": "HCN->HNC", "method": "neb"}
+
+
+async def test_the_session_continues_from_the_store(executor, monkeypatch):
+    first = ScriptedModel(replies=[AIMessage(content="The barrier is 46.65 kcal/mol (scan).")])
+    monkeypatch.setattr(executor, "_model", lambda key: first)
+    await executor._answer(Updater(), "instructions", "Barrière HCN->HNC ?", [], "k", "session-2")
+    # a new agent (sandbox recreated) on the same session: the model gets the earlier turns
+    second = ScriptedModel(replies=[AIMessage(content="We computed the HCN->HNC barrier: 46.65 kcal/mol.")])
+    monkeypatch.setattr(executor, "_model", lambda key: second)
+    await executor._answer(Updater(), "instructions", "Où en étions-nous ?", [], "k", "session-2")
+    history = [m.content for m in second.sent[0] if isinstance(m, (HumanMessage, AIMessage))]
+    assert history == ["Barrière HCN->HNC ?", "The barrier is 46.65 kcal/mol (scan).", "Où en étions-nous ?"]
+    # another session starts empty
+    third = ScriptedModel(replies=[AIMessage(content="Hello.")])
+    monkeypatch.setattr(executor, "_model", lambda key: third)
+    await executor._answer(Updater(), "instructions", "Où en étions-nous ?", [], "k", "session-3")
+    assert [m.content for m in third.sent[0] if isinstance(m, HumanMessage)] == ["Où en étions-nous ?"]
+
+
+def search_tool(answer):
+    async def search_lessons(query: str, limit: int = 3) -> str:
+        """Lessons."""
+        if isinstance(answer, Exception):
+            raise answer
+        return json.dumps(answer)
+    return StructuredTool.from_function(coroutine=search_lessons, name=LESSONS_TOOL)
+
+
+async def test_the_validated_lessons_are_read_by_the_code(executor):
+    lesson = {"title": LESSON["title"], "lesson": "Use scan.", "status": "validated"}
+    updater = Updater()
+    found = await executor._validated_lessons([search_tool({"success": True, "lessons": [lesson]})], "barrière", updater)
+    assert found == [lesson]
+    assert updater.statuses[0]["name"] == LESSONS_TOOL and updater.statuses[0]["server"] == "memory-server"
+
+
+async def test_without_memory_the_agent_answers_without_lessons(executor):
+    assert await executor._validated_lessons([], "barrière", Updater()) == []
+    assert await executor._validated_lessons([search_tool(RuntimeError("down"))], "barrière", Updater()) == []
+    assert await executor._validated_lessons([search_tool({"success": False, "error": "denied"})], "q", Updater()) == []
+
+
+def test_the_model_is_called_on_the_maas_with_the_user_key(executor, monkeypatch):
+    monkeypatch.setattr(langchain_executor, "MODEL_BASE_URL", "https://maas.example/llm/v1")
+    model = executor._model("user-maas-key")
+    assert model.openai_api_key.get_secret_value() == "user-maas-key"
+    assert model.openai_api_base == "https://maas.example/llm/v1"
+    assert model.model_kwargs == {"parallel_tool_calls": False}

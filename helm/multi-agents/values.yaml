@@ -332,6 +332,51 @@ mcp:
         cpu: 2000m
         memory: 4Gi
 
+  # Science tools of the science agent: compute_reaction_barrier (AIMNet2 model served by OpenShift
+  # AI, science.aimnet). No database: its pod gets no PostgreSQL credentials.
+  science:
+    enabled: false
+    replicas: 1
+    image:
+      repository: science-server
+      tag: v3.6.7
+    service:
+      type: ClusterIP
+      port: 8080
+    serviceAccountName: ""
+    env:
+      LOG_LEVEL: "INFO"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+  # Long-term memory of the science agent: search_lessons (validated lessons only) and
+  # propose_lesson (status "proposed"), table science_lessons, with its own PostgreSQL account
+  # (science.database.lessonsUser: read and insert on that table only)
+  memory:
+    enabled: false
+    replicas: 1
+    image:
+      repository: memory-server
+      tag: v3.6.7
+    service:
+      type: ClusterIP
+      port: 8080
+    serviceAccountName: ""
+    env:
+      LOG_LEVEL: "INFO"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
   # Code interpreter: run_python executes LLM-generated code in an OpenShell sandbox
   # (OpenShell 0.1.3, Technology Preview in OpenShift AI 3.6 — see openshell/README.md).
   # Prerequisites: Agent Sandbox operator, the OpenShell gateway in namespace "openshell" with
@@ -398,7 +443,7 @@ backend:
   # Image
   image:
     repository: backend
-    tag: ""                         # empty = global.imageTag
+    tag: v3.6.7                     # science agent: lessons API, A2A science profile (empty = global.imageTag)
 
   # Service
   service:
@@ -440,7 +485,7 @@ frontend:
   # Image
   image:
     repository: frontend
-    tag: ""                         # empty = global.imageTag
+    tag: v3.6.7                     # science agent: lesson cards, research profile (empty = global.imageTag)
 
   # Service
   service:
@@ -565,7 +610,7 @@ auth:
     admin:
       group: multi-agents-admins
       displayName: Administration
-      agents: [claims, tenders, postal]
+      agents: [claims, tenders, postal, science]
       admin: true            # demo reset, every agent
       users: []              # e.g. --set-json 'auth.profiles.admin.users=["alice"]'
       # MaaS token quota of each member (its own MaaSSubscription, see models.maas.callAsUser);
@@ -591,6 +636,12 @@ auth:
       agents: [postal]
       users: []
       tokenQuota: {limit: 500000, window: 1h, priority: 6}
+    research:
+      group: multi-agents-research
+      displayName: Recherche
+      agents: [science]
+      users: []
+      tokenQuota: {limit: 500000, window: 1h, priority: 5}
   # MCP tools of each agent (granted with the agent, verb "call")
   agentTools:
     claims: [list_claims, get_claim, get_claim_documents, get_claim_statistics, compute_payout,
@@ -601,6 +652,7 @@ auth:
     postal: [list_reclamations, get_reclamation, get_reclamation_documents, get_reclamation_statistics,
              get_tracking, search_courrier_knowledge,
              retrieve_similar_reclamations, ocr_document]
+    science: [compute_reaction_barrier, search_lessons, propose_lesson]
   oauthProxy:
     image: image-registry.openshift-image-registry.svc:5000/openshift/oauth-proxy:v4.4
 
@@ -813,6 +865,58 @@ guardrails:
       limits: {cpu: "4", memory: 4Gi}
 
 # =============================================================================
+# Science agent (agents.science): its chemistry model and its database accounts
+# =============================================================================
+science:
+  # AIMNet2-rxn (reaction barriers, CPU) served by OpenShift AI: a custom ServingRuntime with the
+  # aimnet-server image, which runs the whole calculation next to the model (an optimisation calls it
+  # hundreds of times), an InferenceService and its Model Registry entry
+  # (templates/science/aimnet-kserve.yaml). Only the pods of this namespace may call it.
+  aimnet:
+    enabled: false
+    name: aimnet-rxn                       # InferenceService; science-server calls <name>-predictor
+    displayName: AIMNet2-rxn reaction barriers
+    # Weights of the aimnet package's model registry (aimnet 0.2.6, code MIT), put in /mnt/models by
+    # the KServe storage-initializer: never in the image
+    storageUri: https://storage.googleapis.com/aimnetcentral/aimnet2v2/AIMNet2rxn/aimnet2_rxn_0.pt
+    modelVersion: aimnet2-rxn_0
+    nebMaxSteps: 100                       # NEB stopped there: ~10 s on 4 CPUs, does not converge for HCN->HNC
+    runtime:
+      templateName: aimnet-runtime-template
+      templateNamespace: redhat-ods-applications
+      displayName: AIMNet2 ServingRuntime for KServe
+    hardwareProfile:
+      name: cpu-model-serving
+      namespace: redhat-ods-applications
+    registry:
+      enabled: true
+      namespace: rhoai-model-registries
+      service: model-registry
+      model: aimnet2-rxn
+      version: aimnet2-rxn_0
+      tlsVerify: true
+    image:
+      registry: ""                         # empty = global.imageRegistry
+      repository: aimnet-server
+      tag: v3.6.7
+    # PyTorch uses `threads` threads: the CPU limit must match
+    threads: 4
+    resources:
+      requests: {cpu: "2", memory: 2Gi}
+      limits: {cpu: "4", memory: 3Gi}
+  # Two PostgreSQL accounts in the platform database, Secret science-db-credentials (generated at the
+  # first install, by the secrets-init hook with global.gitops), set up by the science-db Job:
+  #   sessionsUser  the agent's sandbox: owns the schema science_sessions (LangGraph checkpoints, its
+  #                 search_path), no right on the other tables
+  #   lessonsUser   memory-server: SELECT and INSERT on science_lessons, nothing else (a lesson is
+  #                 validated by the backend, as a person decides it)
+  database:
+    secret: science-db-credentials
+    sessionsUser: science_sessions
+    sessionsSchema: science_sessions
+    lessonsUser: science_lessons
+
+# =============================================================================
 # MCP Gateway (Red Hat Connectivity Link 1.5, GA — mcp.kuadrant.io/v1)
 # =============================================================================
 mcpGateway:
@@ -825,7 +929,8 @@ mcpGateway:
     # Servers whose tool calls are checked (per-server config IDs; none globally). The classifier
     # reads at most guardrails.injection.maxWindows windows of a text (bounded time on CPU, under the
     # router's 8 s), so ocr (documents) is checked on their beginning. sandbox (generated code) is not.
-    servers: [claims, tenders, postal, tracking, rag, ocr]
+    # memory: a lesson is text the agent reads again (also cleaned when it is written)
+    servers: [claims, tenders, postal, tracking, rag, ocr, memory]
     # Its own NeMo server (injection config only): the router waits at most 8 s per check, which
     # the shared server exceeded when the PII checks of concurrent processings queued before them
     server:
@@ -922,6 +1027,16 @@ mcpGateway:
       enabled: true
       prefix: ""
       serviceName: sandbox-server
+      servicePort: 8080
+    science:
+      enabled: true
+      prefix: ""
+      serviceName: science-server
+      servicePort: 8080
+    memory:
+      enabled: true
+      prefix: ""
+      serviceName: memory-server
       servicePort: 8080
 
   # Kuadrant AuthPolicy (JWT) on the "mcp" listener — rendered only if enabled AND issuerUrl set
@@ -1047,6 +1162,30 @@ agents:
         cpu: 1000m
         memory: 2Gi
 
+  # Chat agent written with LangChain / LangGraph (agents/science-agent), behind the same A2A
+  # contract: it calls the chat model on the MaaS gateway itself (the user's MaaS key, no OGX), the
+  # MCP Gateway in the cluster (the user's token), and keeps its sessions in PostgreSQL (schema
+  # science_sessions, science.database.sessionsUser). Needs mcp.science, mcp.memory and science.*.
+  science:
+    enabled: false
+    replicas: 1
+    displayName: Science Agent
+    description: "Reaction barriers with the AIMNet2 chemistry model (OpenShift AI), lessons validated by a person (LangGraph)"
+    framework: LangChain / LangGraph
+    image:
+      repository: science-agent
+      tag: v3.6.7
+    model: ""          # default: models.reasoning
+    logLevel: INFO
+    maxSteps: 12       # model calls + tool calls of one answer
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+
 # =============================================================================
 # SPIFFE workload identity (Zero Trust Workload Identity Manager / SPIRE)
 # =============================================================================
@@ -1131,6 +1270,13 @@ rhoaiCatalog:
       description: Postal complaints (rembourser/reexpedier/rejeter/escalader), parcel tracking and postal information — three profiles.
       skills: [process-complaint, track-parcel, postal-info, query-complaints]
       tags: [postal, complaints, tracking]
+    science:
+      displayName: Science Agent
+      description: Reaction energy barriers — AIMNet2-rxn chemistry model served by OpenShift AI, lessons learnt from its mistakes and validated by a person (LangChain / LangGraph).
+      skills: [reaction-barrier]
+      tags: [science, chemistry, langgraph]
+      # README "How it works": how the agent calls the model (default: with the OGX Responses API)
+      modelAccess: called by the agent itself (LangChain ChatOpenAI, Chat Completions API) with the user's MaaS key, without OGX
   # Gen AI studio agent profiles (AI asset endpoints > Agents, playground): same prompt
   # (MLflow) and MCP tools as the A2A agent profiles. The id names the ConfigMap: keep it stable.
   agentProfiles:
@@ -1209,6 +1355,16 @@ rhoaiCatalog:
       description: run_python executes LLM-generated Python in an OpenShell sandbox (no network, Landlock).
       source: backend/mcp_servers/sandbox_exec_server
       tags: [sandbox, openshell, code-execution]
+    science:
+      displayName: Scientific calculations
+      description: Reaction energy barriers computed by the AIMNet2-rxn model served by OpenShift AI (KServe, CPU), with the published reference values.
+      source: backend/mcp_servers/science_server
+      tags: [science, chemistry, aimnet2, kserve]
+    memory:
+      displayName: Long-term memory
+      description: Lessons learnt by the science agent — pgvector search of the validated ones, proposals that a person validates in the chat.
+      source: backend/mcp_servers/memory_server
+      tags: [memory, lessons, pgvector, human-in-the-loop]
   # Gen AI Studio playground MCP list (ConfigMap gen-ai-aa-mcp-servers in the RHOAI apps namespace)
   playground:
     enabled: true

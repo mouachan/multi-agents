@@ -1,7 +1,8 @@
 import logging
-from typing import Dict, List
+from typing import Dict, List, Type
 
 import uvicorn
+from a2a.server.agent_execution import AgentExecutor
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.routes.agent_card_routes import create_agent_card_routes
 from a2a.server.routes.fastapi_routes import add_a2a_routes_to_fastapi
@@ -17,8 +18,10 @@ from .executor import DomainAgentExecutor, Profile
 AGENT_VERSION = "3.5.0"
 
 
-def create_app(name: str, description: str, profiles: Dict[str, Profile],
-               skills: List[AgentSkill]) -> tuple[FastAPI, AgentSettings]:
+def create_app(name: str, description: str, profiles: Dict[str, Profile], skills: List[AgentSkill],
+               executor_class: Type[AgentExecutor] = DomainAgentExecutor) -> tuple[FastAPI, AgentSettings]:
+    """The A2A server of an agent. `executor_class` runs its requests: the shared executor (OGX), or
+    another framework's behind the same contract (science-agent: LangChain)."""
     settings = AgentSettings()
 
     logging.basicConfig(
@@ -42,7 +45,7 @@ def create_app(name: str, description: str, profiles: Dict[str, Profile],
         default_output_modes=["text/plain"],
     )
 
-    executor = DomainAgentExecutor(settings, profiles)
+    executor = executor_class(settings, profiles)
     handler = DefaultRequestHandler(
         agent_executor=executor,
         task_store=InMemoryTaskStore(),
@@ -71,6 +74,7 @@ def create_app(name: str, description: str, profiles: Dict[str, Profile],
     return app, settings
 
 
-def run(name: str, description: str, profiles: Dict[str, Profile], skills: List[AgentSkill]):
-    app, settings = create_app(name, description, profiles, skills)
+def run(name: str, description: str, profiles: Dict[str, Profile], skills: List[AgentSkill],
+        executor_class: Type[AgentExecutor] = DomainAgentExecutor):
+    app, settings = create_app(name, description, profiles, skills, executor_class)
     uvicorn.run(app, host=settings.agent_host, port=settings.agent_port)

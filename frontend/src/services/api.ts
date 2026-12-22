@@ -3,13 +3,14 @@
  *   casesApi(domain)  the cases of a business domain        api/domains.py
  *   reviewApi         human review                          api/review.py
  *   chatApi           conversations with the agents         api/chat.py
+ *   lessonsApi        lessons proposed by the science agent api/lessons.py
  *   adminApi          administration                        api/admin.py
  *   sandboxApi        the OpenShell sandbox page            api/sandbox.py
  */
 import { http } from './http'
 import type { Case, Decision, Domain, PersonalDataFinding, Statistics, TrackingEvent } from '../types/case'
 import type { InboxItem, JournalEntry, ReviewBrief } from '../types/review'
-import type { AgentInfo, ChatMessage, ChatSession, PromptResponse, StreamEvent } from '../types/chat'
+import type { AgentAccess, AgentInfo, ChatMessage, ChatSession, LessonDecision, PromptResponse, StreamEvent } from '../types/chat'
 import type { SandboxDemoResult, SandboxInfo, SandboxScenario } from '../types/sandbox'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1'
@@ -96,6 +97,20 @@ export const chatApi = {
   },
 }
 
+// ----------------------------------------------------------------------------------------- lessons
+
+/** A person's decision on a lesson; trace_id: the MLflow trace of the turn that proposed it */
+export interface LessonDecisionRequest {
+  reason?: string
+  trace_id?: string
+}
+
+/** The science agent reads only validated lessons; 409 when the lesson was already decided. */
+export const lessonsApi = {
+  decide: async (id: string, decision: 'validate' | 'reject', request: LessonDecisionRequest): Promise<LessonDecision> =>
+    (await http.post(`/lessons/${encodeURIComponent(id)}/${decision}`, request)).data,
+}
+
 // ---------------------------------------------------------------------------------- administration
 
 /** Access profile = OpenShift group; its rights are OpenShift RBAC (agents and their MCP tools). */
@@ -103,7 +118,7 @@ export interface AccessProfile {
   id: string
   displayName: string
   group: string
-  agents: string[]
+  agents: AgentAccess[]
   admin: boolean
   exists: boolean
   /** MCP tools the profile's group may call (OpenShift RBAC, as the MCP Gateway checks) */

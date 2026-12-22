@@ -44,6 +44,7 @@ roles:
   - multi-agents-finance
   - multi-agents-btp
   - multi-agents-logistics
+  - multi-agents-research
 
 # Teams (Keycloak groups) seeded once with their roles; afterwards teams, their roles and their
 # members are managed in Keycloak, like with any customer IdP.
@@ -53,6 +54,7 @@ teams:
   - {name: equipe-finance, roles: [multi-agents-finance]}
   - {name: equipe-btp, roles: [multi-agents-btp]}
   - {name: equipe-logistique, roles: [multi-agents-logistics]}
+  - {name: equipe-recherche, roles: [multi-agents-research]}
 
 # Teams that administer the realm in the Keycloak console (https://<keycloak>/admin/<realm>/console):
 # role realm-admin of the realm-management client, ensured at every sync. It can change every role
@@ -76,6 +78,7 @@ users:
   - {username: demo-finance, teams: [equipe-finance]}
   - {username: demo-btp, teams: [equipe-btp]}
   - {username: demo-logistique, teams: [equipe-logistique]}
+  - {username: demo-recherche, teams: [equipe-recherche]}
 
 # Groups of the previous model (one Keycloak group = one profile): once, their members listed in
 # users join their teams, then the groups are deleted.
@@ -109,7 +112,7 @@ openshell:
   adminRole: openshell-admin
   userRole: openshell-user
   adminTeams: [equipe-ops]
-  userTeams: [equipe-demo-admin, equipe-finance, equipe-btp, equipe-logistique]
+  userTeams: [equipe-demo-admin, equipe-finance, equipe-btp, equipe-logistique, equipe-recherche]
   apiClient: openshell-api-openshell
   cliClient: openshell-cli-openshell
   dashboardClient: {clientId: openshell-dashboard-openshell, secret: openshell-dashboard-client}

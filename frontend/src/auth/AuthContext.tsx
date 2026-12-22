@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { ShieldOff } from 'lucide-react'
 import { EmptyState, ErrorBanner, PageLoader } from '../components/ui/Feedback'
+import { isDomain } from '../domains'
 import { useTranslation } from '../i18n/LanguageContext'
 import { http } from '../services/http'
 import type { Domain } from '../types/case'
+import type { AgentAccess } from '../types/chat'
 
-export type { Domain }
+export type { AgentAccess, Domain }
 
 /**
  * The signed-in user, from GET /auth/me. The backend validates the OpenShift token forwarded
@@ -15,7 +17,8 @@ export interface AuthUser {
   username: string
   groups: string[]
   profiles: string[]
-  domains: Domain[]
+  /** the agents the user may use: business domains and chat agents (science) */
+  domains: AgentAccess[]
   admin: boolean
   /** false on the local stack: no OpenShift login, every user is an administrator */
   authEnabled: boolean
@@ -23,7 +26,9 @@ export interface AuthUser {
 
 interface AuthState {
   user: AuthUser
-  can: (domain: Domain) => boolean
+  can: (access: AgentAccess) => boolean
+  /** the user's business domains: their cases and their human review */
+  caseDomains: Domain[]
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -44,7 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   if (error) return <div className="p-6"><ErrorBanner>{error}</ErrorBanner></div>
   if (!user) return <PageLoader />
-  return <AuthContext.Provider value={{ user, can: (d) => user.domains.includes(d) }}>{children}</AuthContext.Provider>
+  const value: AuthState = { user, can: (access) => user.domains.includes(access), caseDomains: user.domains.filter(isDomain) }
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export function useAuth(): AuthState {

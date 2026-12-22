@@ -16,10 +16,17 @@ Components
   - OGX server: {{ .Values.models.reasoning }} (reasoning), {{ .Values.models.vision }} (vision), {{ .Values.models.embedding }} (embeddings)
 {{- end }}
 {{- if .Values.agents.enabled }}
-  - A2A agents: claims-agent, tenders-agent, postal-agent{{ if .Values.spiffe.enabled }} (SPIFFE JWT-SVID){{ end }}
+{{- $agents := list }}{{ range $name := splitList " " (include "multi-agents.agentNames" .) }}{{ if (index $.Values.agents $name).enabled }}{{ $agents = append $agents (printf "%s-agent" $name) }}{{ end }}{{ end }}
+  - A2A agents: {{ join ", " $agents }}{{ if .Values.spiffe.enabled }} (SPIFFE JWT-SVID){{ end }}
+{{- if .Values.agents.science.enabled }}
+  - Science agent (LangChain / LangGraph): sessions in PostgreSQL (schema {{ .Values.science.database.sessionsSchema }}), lessons validated by a person in the chat
+{{- end }}
 {{- end }}
 {{- $servers := list }}{{ range $name := splitList " " (include "multi-agents.mcp.serverKeys" .) }}{{ if (index $.Values.mcp $name).enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
   - MCP servers: {{ join ", " $servers }}{{ if .Values.mcpGateway.enabled }} (behind the MCP Gateway){{ end }}
+{{- if .Values.science.aimnet.enabled }}
+  - AIMNet2-rxn model: KServe InferenceService {{ .Values.science.aimnet.name }} (CPU), the reaction barriers of science-server
+{{- end }}
 {{- if .Values.guardrails.enabled }}
   - NeMo Guardrails: PII masking and input checks
 {{- end }}
@@ -61,6 +68,11 @@ Next steps
 NOTE: the OpenShell sandbox is disabled (mcp.sandbox.enabled=false): claim payouts are not
 computed (compute_payout returns an error instead of the amount). Install the OpenShell gateway
 (openshell/README.md), then upgrade with --set mcp.sandbox.enabled=true.
+{{- end }}
+{{- if and .Values.agents.enabled .Values.agents.science.enabled (not (and .Values.mcp.science.enabled .Values.mcp.memory.enabled .Values.science.aimnet.enabled)) }}
+
+NOTE: the science agent needs mcp.science, mcp.memory and science.aimnet: with one of them disabled,
+its calculations or its lessons fail.
 {{- end }}
 {{- if eq (toString .Values.dataInit.reembed) "true" }}
 

@@ -23,6 +23,7 @@ language_detection:
   - appel
   - attente
   - avec
+  - en
   - ce
   - cette
   - combien
@@ -57,6 +58,7 @@ language_detection:
   - sinistre
   - sinistres
   - son
+  - où
   - sont
   - sur
   - tes
@@ -172,6 +174,27 @@ suggested_actions:
       action: chat
       params: {}
     - label: Search by email
+      action: chat
+      params: {}
+  science:
+    fr:
+    - label: Calcule la barrière de HCN vers HNC avec la méthode NEB
+      action: chat
+      params: {}
+    - label: Quelle est la barrière de HCN vers HNC ?
+      action: chat
+      params: {}
+    - label: Où en étions-nous ?
+      action: chat
+      params: {}
+    en:
+    - label: Compute the HCN to HNC barrier with the NEB method
+      action: chat
+      params: {}
+    - label: What is the HCN to HNC barrier?
+      action: chat
+      params: {}
+    - label: Where were we?
       action: chat
       params: {}
   general:
@@ -339,6 +362,35 @@ follow_up_actions:
       - label: File a complaint
         action: chat
         params: {}
+  science:
+    result_keywords:
+    - kcal/mol
+    - barrière
+    - barrier
+    result_actions:
+      fr:
+      - label: Compare avec la valeur publiée
+        action: chat
+        params: {}
+      en:
+      - label: Compare with the published value
+        action: chat
+        params: {}
+    common:
+      fr:
+      - label: Où en étions-nous ?
+        action: chat
+        params: {}
+      - label: Quelle est la barrière de HCN vers HNC ?
+        action: chat
+        params: {}
+      en:
+      - label: Where were we?
+        action: chat
+        params: {}
+      - label: What is the HCN to HNC barrier?
+        action: chat
+        params: {}
 tool_display:
   tools:
     ocr_document:
@@ -485,6 +537,24 @@ tool_display:
         en: Python computation (sandbox)
       short: PY
       category: sandbox
+    compute_reaction_barrier:
+      label:
+        fr: Barrière de réaction (AIMNet2)
+        en: Reaction barrier (AIMNet2)
+      short: RXN
+      category: science
+    search_lessons:
+      label:
+        fr: Leçons validées
+        en: Validated lessons
+      short: MEM
+      category: memory
+    propose_lesson:
+      label:
+        fr: Proposer une leçon
+        en: Propose a lesson
+      short: LES
+      category: memory
   servers:
     ocr-server:
       label: OCR
@@ -507,6 +577,12 @@ tool_display:
     sandbox-server:
       label: OpenShell sandbox
       color: teal
+    science-server:
+      label: Science
+      color: violet
+    memory-server:
+      label: Memory
+      color: indigo
   categories:
     extraction:
       label:
@@ -528,3 +604,13 @@ tool_display:
         fr: Sandbox
         en: Sandbox
       icon: box
+    science:
+      label:
+        fr: Chimie
+        en: Chemistry
+      icon: atom
+    memory:
+      label:
+        fr: Mémoire
+        en: Memory
+      icon: brain

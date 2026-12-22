@@ -1,0 +1,15 @@
+# AIMNet2 reaction barriers, CPU (KServe custom runtime: helm/multi-agents
+# templates/science/aimnet-kserve.yaml). The weights are not in the image: the KServe
+# storage-initializer downloads them into /mnt/models.
+#   podman build --platform linux/amd64 -t <registry>/aimnet-server:<tag> science/aimnet-server
+FROM registry.access.redhat.com/ubi9/python-312:latest
+WORKDIR /opt/app-root/src
+COPY requirements.txt .
+# torch pinned to the version the calculations were checked with
+RUN pip install --no-cache-dir torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir -r requirements.txt
+COPY barrier.py server.py ./
+# aimnet compiles its kernels with NVIDIA Warp at first use: a writable cache in any user's reach
+ENV PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/.cache
+EXPOSE 8080
+CMD ["python", "server.py"]

@@ -13,14 +13,17 @@ Events sent to the UI (server-sent events, app/api/chat.py):
     governance     the agent's tools the user's profile does not allow (withheld_tools)
     tool_call / tool_result   each MCP tool call of the agent
     text_delta / text_replace the answer, as it is written
-    done           the end: usage, model, tool calls, follow-up actions, MLflow trace link
+    done           the end: usage, model, tool calls, follow-up actions, MLflow trace link, and the
+                   lessons the science agent proposed after correcting itself ("lessons": [{id, title,
+                   lesson, evidence}], empty for the other agents): the UI shows them with the buttons
+                   Validate and Reject (app/api/lessons.py)
     error          the turn failed
 
 The turn is one MLflow trace (session = the conversation): the agent's spans join it.
 """
 import logging
 import re
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from app.agents import get_profile, profiles_for_domains
 from app.core.auth import User
@@ -35,6 +38,7 @@ from app.services.turn_trace import TurnTrace
 logger = logging.getLogger(__name__)
 
 FORWARDED_EVENTS = {"tool_call", "tool_result", "text_delta", "text_replace", "a2a", "guardrails", "governance"}
+LESSON_FIELDS = ("id", "title", "lesson", "evidence")   # of a lesson proposed by the science agent
 
 # Tool calls written as text by the model: [get_claim(claim_number="x")], [ get_tender(...),\n get_tender_documents(...) ]
 # (also escaped \[...\] in markdown, or functions.get_claim(...)); tool names always have an underscore,
@@ -55,6 +59,12 @@ def clean_for_display(text: str) -> str:
     text = re.sub(r"(?:First|Next|Then|Now|Finally),?\s+I\s+will\s+[^\n]*\n?", "", text)
     text = re.sub(r"https?://[^/\s)]+(/api/v1/)", r"\1", text)   # invented host in front of an API link
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def proposed_lessons(done: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The lessons the agent proposed, with the fields of the contract only: the UI renders what it gets."""
+    return [{field: lesson.get(field) for field in LESSON_FIELDS} for lesson in done.get("lessons_proposed") or []
+            if isinstance(lesson, dict) and lesson.get("id")]
 
 
 def token_usage(usage: Dict[str, Any]) -> Optional[Dict[str, int]]:
@@ -153,6 +163,7 @@ async def _turn(db, session: ChatSession, message: str, user: User, trace: TurnT
         "agent_id": profile.id,
         "model_id": (done.get("model") or "").split("/")[-1] or None,
         "suggested_actions": follow_up_actions(profile.id, shown, language),
+        "lessons": proposed_lessons(done),
         "a2a": {**(done.get("a2a") or {}), "status": done.get("status"), "prompt": done.get("prompt", {}),
                 "guardrails": done.get("guardrails", {})},
         "trace": trace.link(),

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Gauge, RefreshCw, ShieldCheck, UserCog, UserPlus, Wrench } from 'lucide-react'
-import { useAuth } from '../../auth/AuthContext'
+import { useAuth, type AgentAccess } from '../../auth/AuthContext'
+import { isDomain } from '../../domains'
 import { useResource } from '../../hooks/useResource'
 import { useToolDisplay } from '../../hooks/useToolDisplay'
 import { useTranslation } from '../../i18n/LanguageContext'
@@ -12,8 +13,8 @@ import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ErrorBanner, Spinner } from '../ui/Feedback'
 
-/** Agent giving its colour to a domain (the postal profiles share one A2A agent) */
-const DOMAIN_AGENT: Record<string, string> = { claims: 'claims', tenders: 'tenders', postal: 'courrier_suivi' }
+/** Agent giving its colour to an access (the postal profiles share one A2A agent) */
+const ACCESS_AGENT: Record<AgentAccess, string> = { claims: 'claims', tenders: 'tenders', postal: 'courrier_suivi', science: 'science' }
 
 function upsert(users: ManagedUser[], user: ManagedUser): ManagedUser[] {
   return [...users.filter((u) => u.username !== user.username), user].sort((a, b) => a.username.localeCompare(b.username))
@@ -31,9 +32,10 @@ function ProfileLegend({ profile }: { profile: AccessProfile }) {
       </div>
       <p className="font-mono text-[10px] text-ink-subtle">{profile.group}</p>
       <div className="mt-1.5 flex flex-wrap gap-1">
-        {profile.agents.map((domain) => (
-          <span key={domain} className={cn('rounded-md px-1.5 py-0.5 text-[10px] font-medium', agentVisual(DOMAIN_AGENT[domain]).accent.soft)}>
-            {t(`nav.${domain}`)}
+        {profile.agents.map((access) => (
+          <span key={access} className={cn('rounded-md px-1.5 py-0.5 text-[10px] font-medium', agentVisual(ACCESS_AGENT[access]).accent.soft)}>
+            {/* a business domain is named as in the menu; a chat agent (science) by its name */}
+            {isDomain(access) ? t(`nav.${access}`) : t(`agentNames.${ACCESS_AGENT[access]}`)}
           </span>
         ))}
         {profile.admin && <Badge tone="brand">{t('nav.admin')}</Badge>}
@@ -111,7 +113,7 @@ export function UserProfiles() {
         {error && <ErrorBanner onRetry={reload} retryLabel={t('ui.retry')}>{error}</ErrorBanner>}
         {saveError && <ErrorBanner>{saveError}</ErrorBanner>}
 
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {profiles.map((p) => <ProfileLegend key={p.id} profile={p} />)}
         </div>
 

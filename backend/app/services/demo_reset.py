@@ -8,6 +8,8 @@ precedent searches work right away instead of starting from zero:
                embeddings of the reference data, decisions of the installation precedents
   2. reload    truncate the business tables (the chat history is kept) and run the seed
   3. restore   put the snapshot back, matching records by their business key
+  4. forget    the memory of the science agent: its lessons, and its sessions (LangGraph checkpoints),
+               so the demo shows again an agent that learns from its mistake
 
 Everything runs in one transaction: a failure leaves the database untouched. Rows travel as
 JSON (row_to_json / json_populate_record), so every column type (enum, jsonb, vector) is
@@ -182,6 +184,30 @@ async def _restore(db: AsyncSession, snap: Dict[str, Any]) -> Dict[str, int]:
     return counts
 
 
+# ------------------------------------------------------------------------------------ forget
+SCIENCE_SESSIONS = "science_sessions"   # schema of the science agent's LangGraph checkpointer
+
+
+async def _forget_science_memory(db: AsyncSession) -> Dict[str, int]:
+    """Delete the science agent's lessons and empty its session tables.
+
+    Either may be missing, and the reset of the other domains must still work: init.sql only runs on an
+    empty database (an older one needs the init job's schema updates to add science_lessons), and the
+    session tables are created by an installation job (LangGraph setup()) where the agent is installed.
+    Their *_migrations table is kept: it holds the schema version, and emptying it would make the next
+    setup() replay every migration.
+    """
+    lessons = 0
+    if (await db.execute(text("SELECT to_regclass('public.science_lessons') IS NOT NULL"))).scalar():
+        lessons = (await db.execute(text("DELETE FROM science_lessons"))).rowcount
+    tables = [name for (name,) in await _rows(db, """
+        SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
+        WHERE schemaname = :schema AND tablename NOT LIKE '%\\_migrations'""", schema=SCIENCE_SESSIONS)]
+    if tables:
+        await db.execute(text(f"TRUNCATE TABLE {', '.join(tables)}"))
+    return {"science_lessons": lessons, "science_session_tables": len(tables)}
+
+
 # -------------------------------------------------------------------------------------- entry
 async def reset_demo_data(db: AsyncSession) -> Dict[str, Any]:
     """Run the reset in one transaction; returns what was reloaded and restored."""
@@ -190,11 +216,12 @@ async def reset_demo_data(db: AsyncSession) -> Dict[str, Any]:
         snap = await _snapshot(db, precedents)
         await _reload_seed(db)
         restored = await _restore(db, snap)
+        forgotten = await _forget_science_memory(db)
         await db.commit()
     except Exception:
         await db.rollback()
         raise
     loaded = {table: (await db.execute(text(f"SELECT COUNT(*) FROM {table}"))).scalar()
               for table in ("users", "user_contracts", "claims", "tenders", "reclamations", "knowledge_base")}
-    logger.info("Demo reset: loaded %s, restored %s", loaded, restored)
-    return {"loaded": loaded, "restored": restored}
+    logger.info("Demo reset: loaded %s, restored %s, forgotten %s", loaded, restored, forgotten)
+    return {"loaded": loaded, "restored": restored, "forgotten": forgotten}

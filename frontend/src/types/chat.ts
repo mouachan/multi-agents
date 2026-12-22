@@ -1,6 +1,39 @@
+import type { Domain } from './case'
 import type { SandboxExecution } from './sandbox'
 
 // Type definitions for Chat / Orchestrator
+
+/** A chat agent that is not a business domain: no cases, no review, only conversations */
+export type ChatAgent = 'science'
+
+/**
+ * What an access profile grants (GET /auth/me "domains"): the agent of a business domain or a chat
+ * agent. Kept apart from `Domain`, which names the domains that have cases.
+ */
+export type AgentAccess = Domain | ChatAgent
+
+export type LessonStatus = 'proposed' | 'validated' | 'rejected'
+
+/** A lesson the science agent proposes after correcting itself; a person validates or rejects it */
+export interface ProposedLesson {
+  id: string
+  title: string
+  lesson: string
+  evidence: string
+  /** set once decided (a reloaded conversation); absent or "proposed" while waiting */
+  status?: LessonStatus
+  decided_by?: string | null
+  decision_reason?: string | null
+}
+
+/** POST /lessons/{id}/validate | /reject: the lesson after the decision (backend/app/services/lessons.py) */
+export interface LessonDecision extends ProposedLesson {
+  status: LessonStatus
+  proposed_by?: string | null
+  session_id?: string | null
+  created_at?: string | null
+  decided_at?: string | null
+}
 
 export interface ChatSession {
   session_id: string
@@ -68,6 +101,8 @@ export interface ChatMessage {
   stopped?: boolean
   /** Turn failed */
   error?: string
+  /** Lessons the agent proposed in this turn, to validate or reject */
+  lessons?: ProposedLesson[]
 }
 
 export interface ChatResponse {
@@ -217,6 +252,8 @@ export interface DoneEvent {
   model_id?: string | null
   suggested_actions?: SuggestedAction[]
   a2a?: DoneA2ASummary | null
+  /** lessons proposed during the turn (science agent; empty for the others) */
+  lessons?: ProposedLesson[]
 }
 
 export type StreamEvent =

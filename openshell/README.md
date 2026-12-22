@@ -221,7 +221,7 @@ sandbox postal-agent (workspace agents) = supervisor pod + workload pod (namespa
 
 | Piece | Where |
 |---|---|
-| Policies (Helm templates: hosts of the release, service network in `allowed_ips`) | `openshell/policies/{claims,tenders,postal}-agent-policy.yaml`, symlinked in `helm/multi-agents/files/openshell` |
+| Policies (Helm templates: hosts of the release, service network in `allowed_ips`) | `openshell/policies/{claims,tenders,postal,science}-agent-policy.yaml`, symlinked in `helm/multi-agents/files/openshell`; the science agent (LangChain, no OGX) is allowed the MaaS gateway (chat completions, `tls: skip`), the in-cluster MCP Gateway (`/mcp`) and PostgreSQL (`protocol: tcp`, its own account, password from Secret `science-db-credentials` through the reconciler) instead of OGX |
 | Reconciler: PostSync hook + CronJob (`*/5`), OpenShell Python SDK 0.1.3 of the `sandbox-exec-server` image | `helm/multi-agents/files/openshell/reconcile.py`, `templates/openshell/reconciler.yaml` |
 | Its identity: `openshell-automation-openshell` (`openshell-admin`) | `helm/identity` `openshell.automationClient`; PreSync copy (`templates/openshell/client-job.yaml`): Secret `openshell-automation-client` (gateway CA, client credentials, members' subjects), ConfigMap `openshell-gateway-ca` |
 | Sandbox runtime of the agents | `agents/shared`: `AGENT_HOST`, `SPIFFE_JWKS_URL`, `MLFLOW_TRACKING_TOKEN`, `SERVICE_CA_B64`, prompt files in the image |

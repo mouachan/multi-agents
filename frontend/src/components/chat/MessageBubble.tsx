@@ -7,6 +7,7 @@ import { formatDuration, formatTime } from '../../lib/format'
 import type { ChatMessage, SuggestedAction } from '../../types/chat'
 import { Markdown } from '../ui/Markdown'
 import { AgentAvatar } from './AgentAvatar'
+import { LessonCards, mlflowTraceId } from './LessonCards'
 import { ToolChips } from './ToolChips'
 
 interface MessageBubbleProps {
@@ -131,6 +132,17 @@ export function MessageBubble({ message, selected, onSelectTrace, onActionClick 
             </div>
           )}
         </div>
+
+        {!streaming && !!message.lessons?.length && (
+          <LessonCards
+            lessons={message.lessons}
+            agentId={message.agent_id}
+            traceId={mlflowTraceId(
+              message.trace?.mlflowTraceId ?? message.saved_trace?.mlflow_trace_id,
+              message.trace?.mlflowUrl ?? message.saved_trace?.mlflow_url,
+            )}
+          />
+        )}
 
         {!streaming && !!message.suggested_actions?.length && onActionClick && (
           <div className="mt-2 flex flex-wrap gap-1.5">

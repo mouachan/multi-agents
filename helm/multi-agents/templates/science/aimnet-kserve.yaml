@@ -1,0 +1,110 @@
+{{- if .Values.science.aimnet.enabled }}
+{{- /*
+AIMNet2-rxn (reaction barriers of the science agent, CPU) served by OpenShift AI: a custom
+ServingRuntime (no OpenShift AI runtime serves an ASE calculator) with the aimnet-server image, which
+runs the whole calculation (scan or NEB, hundreds of model calls) next to the model and answers
+POST /v1/barrier; an InferenceService whose weights the KServe storage-initializer downloads into
+/mnt/models. science-server calls the predictor without a token: KServe authentication is off and
+only the pods of this namespace may call it.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $a := .Values.science.aimnet }}
+{{- $rt := $a.runtime }}
+{{- $version := $a.image.tag | default .Values.global.imageTag }}
+---
+# Runtime template of the OpenShift AI dashboard (Settings > Model deployment settings > Serving
+# runtime templates): deployments made from the dashboard can pick it
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: {{ $rt.templateName }}
+  namespace: {{ $rt.templateNamespace }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    opendatahub.io/dashboard: "true"
+  annotations:
+    description: AIMNet2 machine-learned potential (ASE), reaction barriers by relaxed scan or NEB, CPU
+    openshift.io/display-name: {{ $rt.displayName | quote }}
+    openshift.io/provider-display-name: multi-agents
+    opendatahub.io/apiProtocol: REST
+    opendatahub.io/model-type: '["predictive"]'
+    opendatahub.io/modelServingSupport: '["single"]'
+    tags: kserve,servingruntime,aimnet2,chemistry,cpu
+objects:
+  - apiVersion: serving.kserve.io/v1alpha1
+    kind: ServingRuntime
+    metadata:
+      name: aimnet-runtime
+      labels:
+        opendatahub.io/dashboard: "true"
+      annotations:
+        openshift.io/display-name: {{ $rt.displayName | quote }}
+        opendatahub.io/runtime-version: {{ $version | quote }}
+    spec:
+      {{- include "multi-agents.aimnet.runtimeSpec" . | nindent 6 }}
+---
+apiVersion: serving.kserve.io/v1alpha1
+kind: ServingRuntime
+metadata:
+  name: aimnet-runtime
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+    opendatahub.io/dashboard: "true"
+  annotations:
+    openshift.io/display-name: {{ $rt.displayName | quote }}
+    opendatahub.io/template-name: {{ $rt.templateName }}
+    opendatahub.io/template-display-name: {{ $rt.displayName | quote }}
+    opendatahub.io/serving-runtime-scope: global
+    opendatahub.io/runtime-version: {{ $version | quote }}
+    opendatahub.io/apiProtocol: REST
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  {{- include "multi-agents.aimnet.runtimeSpec" . | nindent 2 }}
+---
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+    opendatahub.io/dashboard: "true"
+  annotations:
+    openshift.io/display-name: {{ $a.displayName | quote }}
+    serving.kserve.io/deploymentMode: Standard
+    opendatahub.io/hardware-profile-name: {{ $a.hardwareProfile.name }}
+    opendatahub.io/hardware-profile-namespace: {{ $a.hardwareProfile.namespace }}
+    security.opendatahub.io/enable-auth: "false"
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    model:
+      modelFormat:
+        name: aimnet2
+      runtime: aimnet-runtime
+      storageUri: {{ $a.storageUri | quote }}
+      resources:
+        {{- toYaml $a.resources | nindent 8 }}
+---
+# Only the pods of this namespace (science-server) may call it
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $a.name }}-same-namespace
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      serving.kserve.io/inferenceservice: {{ $a.name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+{{- end }}

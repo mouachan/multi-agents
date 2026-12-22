@@ -6,7 +6,8 @@ with the OGX embedding model (nomic prefixes "search_document: " / "search_query
 
 Decision for a message:
     0. a message that names one domain without ambiguity ("appel d'offres", "sinistre", "colis", a case
-       number) is routed among that domain's agents only, whatever its phrasing resembles
+       number, "barrière de réaction") is routed among that domain's agents only, whatever its phrasing
+       resembles
     1. score = best cosine similarity between the message and each agent's entries
     2. clear winner (score >= min_score and margin over the runner-up) -> that agent
     3. weak match on a follow-up -> keep the session's current agent ("sticky")
@@ -39,6 +40,10 @@ DOMAIN_WORDS = {
     "claims": ("sinistre", "claim", "clm-"),
     "tenders": ("appel d'offres", "appels d'offres", "appel d offres", "tender", "ao-"),
     "postal": ("réclamation", "reclamation", "recl-", "colis", "courrier"),
+    # not "calcul": a tariff or a payout is computed too ("calcule le tarif d'un colis")
+    "science": ("barrière", "barriere", "barrier", "réaction", "reaction", "chimie", "chemistry", "molécule",
+                "molecule", "kcal", "énergie d'activation", "energie d'activation", "activation energy",
+                "isomérisation", "isomerisation", "isomerization", "hcn", "hnc", "neb", "leçon", "lesson"),
 }
 
 PROFILE_TAG = "profile:"

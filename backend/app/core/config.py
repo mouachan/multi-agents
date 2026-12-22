@@ -34,10 +34,11 @@ class Settings(BaseSettings):
         return (f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
                 f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_database}")
 
-    # ---- A2A agents (one per domain, app/agents.py); empty = not deployed
+    # ---- A2A agents (one per domain, plus the science chat agent, app/agents.py); empty = not deployed
     claims_agent_a2a_url: str = ""
     tenders_agent_a2a_url: str = ""
     postal_agent_a2a_url: str = ""
+    science_agent_a2a_url: str = ""
     agent_timeout: int = 300          # seconds, for one agent task
     # Agents in OpenShell sandboxes (app/services/openshell_services.py): their URLs under
     # openshell_service_domain go to the gateway Service (host:port), whose CA is in the file
@@ -46,9 +47,9 @@ class Settings(BaseSettings):
     openshell_service_ca_file: str = ""
 
     def agent_urls(self) -> Dict[str, str]:
-        """A2A URL of the agent of each domain."""
+        """A2A URL of each agent (app/core/auth.py DOMAINS)."""
         urls = {"claims": self.claims_agent_a2a_url, "tenders": self.tenders_agent_a2a_url,
-                "postal": self.postal_agent_a2a_url}
+                "postal": self.postal_agent_a2a_url, "science": self.science_agent_a2a_url}
         return {domain: url for domain, url in urls.items() if url}
 
     # ---- OGX (embeddings, document files, routing model)

@@ -1,14 +1,15 @@
 """Backend of the multi-agent platform: business APIs, human review, chat, administration.
 
     app/domains/     the business domains (claims, tenders, postal): what differs between them
-    app/agents.py    the agent profiles of the chat, and their A2A agents
+    app/agents.py    the agent profiles of the chat, and their A2A agents (the domains' and the science agent)
     app/api/         the HTTP API (one module per area, listed in ROUTERS below)
     app/services/    the logic: processing by the agents, decisions, review, chat, demo reset...
     app/models/      the database tables (SQLAlchemy)
     app/core/        settings, database, authentication, MLflow tracing, prompt files
 
 Every API route needs an authenticated user (OpenShift token, app/core/auth.py); a domain's routes
-need access to its agent, the administration the admin profile.
+need access to its agent, the science agent's lessons access to that agent, the administration the
+admin profile.
 """
 import logging
 from contextlib import asynccontextmanager
@@ -18,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import admin, auth, chat, review, sandbox
+from app.api import admin, auth, chat, lessons, review, sandbox
 from app.api.domains import domain_router
 from app.core import tracing
 from app.core.auth import current_user, require_admin, require_domain
@@ -70,6 +71,7 @@ ROUTERS = [
     *[(domain_router(spec), f"/{spec.name}", [Depends(require_domain(spec.name))]) for spec in all_domains()],
     (review.router, "/review", authenticated),
     (chat.router, "/chat", authenticated),
+    (lessons.router, "/lessons", [Depends(require_domain("science"))]),
     (sandbox.router, "/sandbox", authenticated),
     (admin.router, "/admin", [Depends(require_admin)]),
 ]

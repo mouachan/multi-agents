@@ -9,4 +9,7 @@ export const DOMAINS: Record<Domain, DomainUI> = { claims, tenders, postal }
 
 export const domainUI = (name: Domain): DomainUI => DOMAINS[name]
 
+/** A business domain (cases, review), as opposed to a chat agent such as science */
+export const isDomain = (name: string): name is Domain => Object.keys(DOMAINS).includes(name)
+
 export type { DomainUI } from './types'

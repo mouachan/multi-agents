@@ -41,7 +41,8 @@ class EvaluationRequest(BaseModel):
 @router.post("/reset")
 async def reset(db: AsyncSession = Depends(get_db)):
     """Reload the demo data, keeping the OCR texts, embeddings, PDF links and the installation
-    precedents, so the similarity searches work right away. Conversations are kept."""
+    precedents, so the similarity searches work right away. Conversations are kept; the science agent
+    forgets its lessons and sessions."""
     logger.warning("Demo data reset requested")
     try:
         return await reset_demo_data(db)

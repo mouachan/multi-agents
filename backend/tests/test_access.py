@@ -16,10 +16,12 @@ USERS = {  # token -> (user name, agents the profile gives, administrator, tools
     "finance-token": ("demo-finance", {"claims"}, False, {"run_python"}),
     "admin-token": ("demo-admin", {"claims", "tenders", "postal"}, True, set()),
     "no-ocr-token": ("demo-intern", {"claims"}, False, {"run_python", "ocr_document"}),
+    "research-token": ("demo-research", {"science"}, False, set()),
 }
 AGENT_TOOLS = {"claims": ["get_claim", "ocr_document", "retrieve_user_info", "retrieve_similar_claims",
                           "compute_payout", "run_python"],
-               "tenders": ["get_tender"], "postal": ["get_reclamation"]}
+               "tenders": ["get_tender"], "postal": ["get_reclamation"],
+               "science": ["compute_reaction_barrier", "search_lessons", "propose_lesson"]}
 
 
 @pytest.fixture
@@ -109,3 +111,17 @@ async def test_profiles_synced_from_the_identity_provider_are_read_only(client, 
     assert (await client.get(f"{API}/admin/users", headers=admin)).json()["groupsFromIdentityProvider"] is True
     refused = await client.put(f"{API}/admin/users/demo-finance/profiles", json={"profiles": []}, headers=admin)
     assert refused.status_code == 409 and "identity provider" in refused.json()["detail"]
+
+
+async def test_the_science_agent_and_its_lessons_need_the_science_profile(client, openshift):
+    research, finance = as_user("research-token"), as_user("finance-token")
+    agents = (await client.get(f"{API}/chat/agents", headers=research)).json()
+    assert [agent["id"] for agent in agents] == ["science"]
+    assert (await client.get(f"{API}/lessons", headers=research)).status_code == 200
+
+    assert (await client.get(f"{API}/lessons", headers=finance)).status_code == 403
+    refused = await client.post(f"{API}/lessons/00000000-0000-0000-0000-000000000000/validate", json={},
+                                headers=finance)
+    assert refused.status_code == 403 and "science agent" in refused.json()["detail"]
+    refused = await client.post(f"{API}/chat/sessions", json={"agent_id": "science"}, headers=finance)
+    assert refused.status_code == 403

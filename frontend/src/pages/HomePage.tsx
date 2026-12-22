@@ -8,10 +8,12 @@ import { Card } from '../components/ui/Card'
 import { DOMAINS } from '../domains'
 import { useResource } from '../hooks/useResource'
 import { useTranslation } from '../i18n/LanguageContext'
+import { agentVisual, CHAT_AGENTS } from '../lib/agents'
 import { cn } from '../lib/cn'
 import { useAuth } from '../auth/AuthContext'
 import { casesApi } from '../services/api'
 import type { Domain } from '../types/case'
+import type { ChatAgent } from '../types/chat'
 
 interface DomainStats { total: number; pending: number; review: number; completed: number }
 
@@ -47,6 +49,22 @@ function DomainCard({ to, agentId, icon, accent, title, description, stats, load
   )
 }
 
+/** A chat agent without cases (science): what it does and a way to talk to it */
+function ChatAgentCard({ agentId }: { agentId: ChatAgent }) {
+  const { t } = useTranslation()
+  const v = agentVisual(agentId)
+  return (
+    <Card className="flex flex-col p-5">
+      <div className={cn('mb-3 flex h-11 w-11 items-center justify-center rounded-2xl', v.accent.soft)}><v.icon className="h-5 w-5" /></div>
+      <h3 className="text-base font-semibold text-ink">{t(`agentNames.${agentId}`)}</h3>
+      <p className="mt-1 text-sm text-ink-muted">{t(`dash.${agentId}Desc`)}</p>
+      <Link to={`/chat?agent=${agentId}`} className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+        {t('dash.askAgent')} <ArrowRight className="h-4 w-4" />
+      </Link>
+    </Card>
+  )
+}
+
 const PLATFORM = [
   { key: 'ogx', icon: Sparkles },
   { key: 'a2a', icon: Network },
@@ -62,6 +80,7 @@ export default function HomePage() {
   const [prompt, setPrompt] = useState('')
   const { can } = useAuth()
   const domains = Object.values(DOMAINS).filter((ui) => can(ui.name))
+  const chatAgents = CHAT_AGENTS.filter((id) => can(id))
   // Statistics of the domains the user may use
   const { data, loading } = useResource(async () => {
     const stats = await Promise.all(domains.map((ui) => casesApi(ui.name).statistics().catch(() => null)))
@@ -106,6 +125,7 @@ export default function HomePage() {
           <DomainCard key={ui.name} to={ui.path} agentId={ui.agentId} icon={<ui.icon className="h-5 w-5" />} accent={ui.iconClass}
             title={t(`nav.${ui.name}`)} description={t(`dash.${ui.name}Desc`)} stats={data?.[ui.name]} loading={loading} reviewStatus={ui.reviewStatus} />
         ))}
+        {chatAgents.map((id) => <ChatAgentCard key={id} agentId={id} />)}
       </div>
 
       {/* Platform */}

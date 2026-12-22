@@ -1,0 +1,115 @@
+{{- if include "multi-agents.science.database" . }}
+{{- /*
+The science agent's part of the platform database, after init-postgres (PostSync wave 6: on an empty
+database init-postgres must find no table, or it would skip init.sql):
+  1. roles (psql, superuser of the PostgreSQL image): the lessons table (section "SCIENCE AGENT
+     LESSONS" of init.sql, for an existing database), the sessions account owning the schema of its
+     sessions (search_path) without any right on the other tables, the lessons account with SELECT and
+     INSERT on science_lessons only. Passwords follow the Secret on every run (idempotent).
+  2. sessions (science-agent image, setup_sessions.py, as the sessions account): the LangGraph
+     checkpoint tables and their migrations. The agent itself never changes the schema.
+*/}}
+{{- $db := .Values.science.database }}
+{{- $ns := include "multi-agents.namespace" . }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: science-db
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: science
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/sync-wave: "6"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "6"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        component: science-db
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      initContainers:
+      - name: roles
+        image: {{ if contains "/" .Values.postgresql.image.repository }}{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}{{ else }}{{ .Values.global.imageRegistry }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}{{ end }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        securityContext: {readOnlyRootFilesystem: true}
+        env:
+        - {name: HOME, value: /tmp}
+        - {name: SESSIONS_SCHEMA, value: {{ $db.sessionsSchema | quote }}}
+        volumeMounts:
+        - {mountPath: /cluster-secrets, name: secrets}
+        - {mountPath: /science-secrets, name: science-secrets}
+        - {mountPath: /scripts, name: init-sql}
+        - {mountPath: /tmp, name: temp}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          export PGPASSWORD="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.userPasswordKey }})"
+          DATABASE="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.databaseKey }})"
+          ADMIN="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.userNameKey }})"
+          for i in $(seq 1 60); do pg_isready -h postgresql -q && break; sleep 5; done
+          psql() { command psql -v ON_ERROR_STOP=1 -U "$ADMIN" --host postgresql -d "$DATABASE" "$@"; }
+
+          echo "Lessons table ..."
+          psql -qc "CREATE EXTENSION IF NOT EXISTS vector"
+          sed -n '/^-- SCIENCE AGENT LESSONS/,/^-- END SCIENCE AGENT LESSONS/p' /scripts/init.sql | psql -q
+
+          echo "Accounts ..."
+          psql -q -v sessions_user="$(cat /science-secrets/sessions-user)" \
+                  -v sessions_password="$(cat /science-secrets/sessions-password)" \
+                  -v lessons_user="$(cat /science-secrets/lessons-user)" \
+                  -v lessons_password="$(cat /science-secrets/lessons-password)" \
+                  -v schema="$SESSIONS_SCHEMA" -v database="$DATABASE" <<'SQL'
+          SELECT format('CREATE ROLE %I LOGIN', r) FROM unnest(ARRAY[:'sessions_user', :'lessons_user']) AS r
+           WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) \gexec
+          ALTER ROLE :"sessions_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'sessions_password';
+          ALTER ROLE :"lessons_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'lessons_password';
+          -- sessions: its own schema, nothing else (no grant on the public tables)
+          CREATE SCHEMA IF NOT EXISTS :"schema" AUTHORIZATION :"sessions_user";
+          ALTER SCHEMA :"schema" OWNER TO :"sessions_user";
+          ALTER ROLE :"sessions_user" SET search_path = :"schema";
+          REVOKE CREATE ON SCHEMA public FROM :"sessions_user";
+          -- lessons: read the lessons and propose new ones; validating is the backend's (a person)
+          REVOKE ALL ON science_lessons FROM :"lessons_user";
+          GRANT SELECT, INSERT ON science_lessons TO :"lessons_user";
+          SQL
+          echo " => Done"
+      containers:
+      - name: sessions
+        image: {{ include "multi-agents.image" (dict "root" . "image" .Values.agents.science.image) }}
+        imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+        command: [python, setup_sessions.py]
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+        securityContext: {readOnlyRootFilesystem: true}
+        env:
+        - {name: HOME, value: /tmp}
+        - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+        - {name: SESSIONS_DB_HOST, value: {{ printf "postgresql.%s.svc.cluster.local" $ns | quote }}}
+        - {name: SESSIONS_DB_PORT, value: "5432"}
+        - {name: SESSIONS_DB_NAME, value: {{ .Values.postgresql.auth.database | quote }}}
+        - {name: SESSIONS_DB_USER, value: {{ $db.sessionsUser | quote }}}
+        - name: SESSIONS_DB_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: {{ $db.secret }}, key: sessions-password}
+        volumeMounts:
+        - {mountPath: /tmp, name: temp}
+      volumes:
+      - {name: temp, emptyDir: {}}
+      - {name: secrets, secret: {secretName: {{ .Values.postgresql.auth.existingSecret }}}}
+      - {name: science-secrets, secret: {secretName: {{ $db.secret }}}}
+      - {name: init-sql, configMap: {name: init-postgres, items: [{key: init.sql, path: init.sql}]}}
+{{- end }}

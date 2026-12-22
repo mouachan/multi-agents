@@ -38,6 +38,7 @@ services:
       CLAIMS_AGENT_A2A_URL: http://claims-agent.test:8090
       TENDERS_AGENT_A2A_URL: http://tenders-agent.test:8090
       POSTAL_AGENT_A2A_URL: http://postal-agent.test:8090
+      SCIENCE_AGENT_A2A_URL: http://science-agent.test:8090
       ROUTER_ENABLED: "false"
     volumes:
       - ../../helm/multi-agents/files/prompts/backend:/prompts:ro,Z

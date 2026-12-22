@@ -3,7 +3,7 @@ MCP servers helpers.
 Server keys under .Values.mcp (each one deployed as <key>-server, port 8080).
 */}}
 {{- define "multi-agents.mcp.serverKeys" -}}
-ocr rag claims tenders postal tracking sandbox
+ocr rag claims tenders postal tracking sandbox science memory
 {{- end -}}
 
 {{/*
@@ -23,7 +23,23 @@ Usage: include "multi-agents.mcp.env" (dict "root" $ "name" "claims" "cfg" .Valu
 */}}
 {{- define "multi-agents.mcp.env" -}}
 {{- $root := .root -}}
+{{- if eq .name "memory" }}
+{{- /* the lessons account: read and insert on science_lessons only (templates/science/db-job.yaml) */}}
+{{- $db := $root.Values.science.database }}
+- name: POSTGRES_DATABASE
+  value: {{ $root.Values.postgresql.auth.database | quote }}
+- name: POSTGRES_HOST
+  value: postgresql
+- name: POSTGRES_PASSWORD
+  valueFrom:
+    secretKeyRef: {name: {{ $db.secret }}, key: lessons-password}
+- name: POSTGRES_PORT
+  value: "5432"
+- name: POSTGRES_USER
+  value: {{ $db.lessonsUser | quote }}
+{{- else if ne .name "science" }}
 {{- include "postgres.env" $root }}
+{{- end }}
 - name: OGX_ENDPOINT
   value: {{ include "multi-agents.mcp.ogxEndpoint" $root | quote }}
 - name: OGX_EMBEDDING_MODEL
@@ -33,6 +49,11 @@ Usage: include "multi-agents.mcp.env" (dict "root" $ "name" "claims" "cfg" .Valu
 {{- if eq .name "ocr" }}
 - name: OGX_VISION_MODEL
   value: {{ include "multi-agents.ogx.chatModel" $root.Values.models.vision | quote }}
+{{- end }}
+{{- if eq .name "science" }}
+# the AIMNet2 predictor (KServe, Standard mode: headless Service, the container port)
+- name: AIMNET_URL
+  value: {{ printf "http://%s-predictor.%s.svc.cluster.local:8080" $root.Values.science.aimnet.name (include "multi-agents.namespace" $root) | quote }}
 {{- end }}
 {{- if and (eq .name "claims") $root.Values.mcp.sandbox.enabled }}
 # compute_payout runs its computation with the run_python tool of the OpenShell sandbox
@@ -76,6 +97,7 @@ Usage: include "multi-agents.catalog.mcpRuntimeMetadata" (dict "root" $ "name" "
       "OGX_ENDPOINT" "OGX endpoint (embeddings, vision)" "OGX_EMBEDDING_MODEL" "Embedding model in OGX"
       "OGX_TIMEOUT" "Timeout of the OGX calls (seconds)" "OGX_VISION_MODEL" "Vision model of the OCR"
       "SANDBOX_MCP_URL" "MCP endpoint of the OpenShell sandbox (run_python)"
+      "AIMNET_URL" "AIMNet2 model server (KServe predictor of the aimnet-server runtime)"
       "OPENSHELL_ENDPOINT" "OpenShell gateway (host:port, HTTPS)" "OPENSHELL_WORKSPACE" "OpenShell workspace of the sandboxes"
       "OPENSHELL_CA_FILE" "CA of the OpenShell gateway (ca.crt of Secret openshell-sandbox-client)"
       "OPENSHELL_OIDC_ISSUER" "Keycloak realm issuer of the OpenShell gateway"

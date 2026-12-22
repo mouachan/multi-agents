@@ -87,6 +87,7 @@ function applyEvent(msg: ChatMessage, event: StreamEvent, now: number = Date.now
         streaming: false,
         agent_id: event.agent_id || msg.agent_id,
         suggested_actions: event.suggested_actions ?? [],
+        lessons: event.lessons ?? [],
         tool_calls: event.tool_calls?.length ? event.tool_calls : msg.tool_calls,
         token_usage: event.usage ?? undefined,
         model_id: event.model_id ?? undefined,
@@ -117,6 +118,8 @@ function replaySavedTrace(msg: ChatMessage): ChatMessage {
   const trace = replayed.trace!
   return {
     ...msg,
+    // the lessons come with the saved "done" event, unless the backend returns them on the message
+    lessons: msg.lessons ?? replayed.lessons,
     trace: {
       ...trace,
       firstTextAt: saved.first_text_ms ?? undefined,

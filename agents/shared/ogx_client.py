@@ -32,6 +32,8 @@ SERVER_TOOLS = {
                       "get_reclamation_statistics"],
     "tracking-server": ["get_tracking"],
     "sandbox-server": ["run_python"],
+    "science-server": ["compute_reaction_barrier"],
+    "memory-server": ["search_lessons", "propose_lesson"],
 }
 TOOL_TO_SERVER = {tool: server for server, tools in SERVER_TOOLS.items() for tool in tools}
 

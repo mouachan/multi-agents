@@ -7,7 +7,8 @@ Normalizes the A2A event stream into the same events as the Responses API stream
     {"type": "text_delta",   "delta"}
     {"type": "text_replace", "text"}     (agent re-sent a masked/redacted version)
     {"type": "done", "output", "tool_calls", "response_id", "model", "usage",
-                     "decision", "prompt", "guardrails", "status", "a2a"}
+                     "decision", "prompt", "guardrails", "lessons_proposed", "status", "a2a"}
+                     (lessons_proposed: the science agent's lessons waiting for a person, else [])
 and exposes the A2A exchange itself (shown in the UI):
     {"type": "a2a", "phase": "request", "agent": {...card}, "auth": {...}, "profile", "method"}
     {"type": "a2a", "phase": "status", "state", "task_id", "context_id"}   (state transitions)
@@ -232,6 +233,7 @@ class A2AClient:
             "decision": final.get("decision", {}),
             "prompt": final.get("prompt", {}),
             "guardrails": final.get("guardrails", {}),
+            "lessons_proposed": final.get("lessons_proposed", []),
             "a2a": {
                 "task_id": task_id,
                 "context_id": task_context,

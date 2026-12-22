@@ -16,7 +16,7 @@ agent-prompts ConfigMap mounted as fallback. agents.runtime:
 {{- $ns := include "multi-agents.namespace" . }}
 {{- $sandbox := eq .Values.agents.runtime "sandbox" }}
 {{- $openshell := eq .Values.agents.runtime "openshell" }}
-{{- range $name := list "claims" "tenders" "postal" }}
+{{- range $name := splitList " " (include "multi-agents.agentNames" .) }}
 {{- $agent := index $.Values.agents $name }}
 {{- if $agent.enabled }}
 {{- $app := printf "%s-agent" $name }}
@@ -110,7 +110,7 @@ metadata:
     openshift.io/display-name: {{ $agent.displayName | quote }}
     openshift.io/description: {{ $agent.description | quote }}
     opendatahub.io/agent-protocol: a2a
-    opendatahub.io/agent-framework: {{ $.Values.agents.framework | quote }}
+    opendatahub.io/agent-framework: {{ $agent.framework | default $.Values.agents.framework | quote }}
     opendatahub.io/agent-image: {{ include "multi-agents.image" (dict "root" $ "image" $agent.image) }}
 spec:
   operatingMode: Running
@@ -120,7 +120,8 @@ spec:
 ---
 # Deny by default (OpenShell policy model): A2A calls from this namespace (backend) and the
 # dashboard (agent card); out only to this namespace (OGX, NeMo), MLflow and DNS. The agent never
-# calls the MCP Gateway or the models itself: OGX does.
+# calls the MCP Gateway or the models itself: OGX does (except the science agent, LangChain: the
+# MCP Gateway and PostgreSQL are in this namespace, the MaaS gateway is reached over HTTPS).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -149,6 +150,10 @@ spec:
     - namespaceSelector:
         matchLabels: {kubernetes.io/metadata.name: openshift-dns}
     ports: [{port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+  {{- if eq $name "science" }}
+  # the science agent calls the model itself: the MaaS gateway, by its route (HTTPS)
+  - ports: [{port: 443, protocol: TCP}]
+  {{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

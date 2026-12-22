@@ -96,19 +96,24 @@ build_image "gliner-server" \
   "guardrails/gliner-server" \
   "guardrails/gliner-server/Containerfile"
 
+# ----- AIMNet2 server (reaction barriers for the science MCP server, science.aimnet) -----
+build_image "aimnet-server" \
+  "science/aimnet-server" \
+  "science/aimnet-server/Containerfile"
+
 # ----- MCP Servers -----
 build_image "ocr-server" \
   "backend/mcp_servers" \
   "backend/mcp_servers/ocr_server/Containerfile"      # copies shared/ like the other MCP servers
 
-for srv in rag claims tenders postal tracking sandbox_exec; do
+for srv in rag claims tenders postal tracking sandbox_exec science memory; do
   build_image "${srv//_/-}-server" \
     "backend/mcp_servers" \
     "backend/mcp_servers/${srv}_server/Containerfile"
 done
 
 # ----- A2A Agents (one Containerfile, agent selected by build arg) -----
-for agent in claims tenders postal; do
+for agent in claims tenders postal science; do
   build_image "${agent}-agent" \
     "." \
     "agents/Containerfile" \

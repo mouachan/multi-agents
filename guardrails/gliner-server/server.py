@@ -87,7 +87,6 @@ LATENCY = Histogram("kserve_vllm:e2e_request_latency_seconds", "Extraction time,
                     buckets=(0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0))
 
 
-
 def declare_series(model_name: str) -> None:
     """Every series at zero from the start: a replica without traffic still counts in the dashboard."""
     RUNNING.labels(model_name).set(0)
@@ -95,6 +94,7 @@ def declare_series(model_name: str) -> None:
     for reason in ("stop", "error"):
         FINISHED.labels(model_name, reason)
     LATENCY.labels(model_name)
+
 
 class ExtractRequest(BaseModel):
     text: str

@@ -153,9 +153,15 @@ Usage: include "multi-agents.image" (dict "root" $ "image" .Values.backend.image
 {{- $m := dict "backend.image" .Values.backend.image "frontend.image" .Values.frontend.image
       "dataInit.image" .Values.dataInit.image "guardrails.gliner.image" .Values.guardrails.gliner.image -}}
 {{- range $n := splitList " " (include "multi-agents.mcp.serverKeys" .) }}{{ $_ := set $m (printf "mcp.%s.image" $n) (index $.Values.mcp $n).image }}{{ end -}}
-{{- range $n := list "claims" "tenders" "postal" }}{{ $_ := set $m (printf "agents.%s.image" $n) (index $.Values.agents $n).image }}{{ end -}}
+{{- range $n := splitList " " (include "multi-agents.agentNames" .) }}{{ $_ := set $m (printf "agents.%s.image" $n) (index $.Values.agents $n).image }}{{ end -}}
+{{- $_ := set $m "science.aimnet.image" .Values.science.aimnet.image -}}
 {{- toJson $m -}}
 {{- end }}
+
+{{/* The A2A agents (agents.<name>, each deployed as <name>-agent when agents.<name>.enabled) */}}
+{{- define "multi-agents.agentNames" -}}
+claims tenders postal science
+{{- end -}}
 
 {{/* =========================================================================
 Secret values owned by the chart. The value given at install (--set) wins; a value left empty or as
@@ -493,3 +499,108 @@ SPIFFE (ZTWIM): Workload API socket from the SPIFFE CSI driver
 {{- range $id, $p := .Values.auth.profiles }}{{ $groups = append $groups $p.group }}{{ end -}}
 {{- $groups | toJson -}}
 {{- end }}
+
+{{/* "true" when the science database accounts are needed (the agent's sessions, the memory server) */}}
+{{- define "multi-agents.science.database" -}}
+{{- if and .Values.postgresql.enabled (or (and .Values.agents.enabled .Values.agents.science.enabled) .Values.mcp.memory.enabled) -}}true{{- end -}}
+{{- end -}}
+
+{{/* ServingRuntime spec of AIMNet2 (science agent), shared by the runtime template of the dashboard
+     and the ServingRuntime of the InferenceService; the metrics as GLiNER's (Models dashboard) */}}
+{{- define "multi-agents.aimnet.runtimeSpec" -}}
+{{- $a := .Values.science.aimnet -}}
+multiModel: false
+supportedModelFormats:
+  - name: aimnet2
+    autoSelect: true
+annotations:
+  prometheus.io/port: "8080"
+  prometheus.io/path: /metrics/
+containers:
+  - name: kserve-container
+    image: {{ include "multi-agents.image" (dict "root" . "image" $a.image) }}
+    imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+    command: [python, server.py]
+    args: ["--served-model-name={{ "{{" }}.Name{{ "}}" }}"]
+    env:
+      - name: MODEL_PATH                 # the weights put there by the storage-initializer
+        value: /mnt/models/{{ base $a.storageUri }}
+      - name: MODEL_VERSION
+        value: {{ $a.modelVersion | quote }}
+      - name: NEB_MAX_STEPS
+        value: {{ $a.nebMaxSteps | quote }}
+      - name: OMP_NUM_THREADS            # PyTorch threads = the CPU limit
+        value: {{ $a.threads | quote }}
+    ports:
+      - containerPort: 8080
+        protocol: TCP
+    startupProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 10
+      failureThreshold: 60
+    readinessProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 10
+    livenessProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 30
+      timeoutSeconds: 5
+{{- end -}}
+
+{{/* Container of the Model Registry Jobs (registered model, version, artifact; idempotent), through the
+     registry's route. dict: root, registry (values: namespace, service, model, version, tlsVerify),
+     uri, title, description, versionDescription, format */}}
+{{- define "multi-agents.modelRegistry.container" -}}
+{{- $r := .registry -}}
+- name: register
+  image: {{ .root.Values.global.cliImage }}
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {cpu: 200m, memory: 256Mi}
+  env:
+  - {name: REGISTRY_URL, value: {{ printf "https://%s-rest.%s/api/model_registry/v1alpha3" $r.service (include "multi-agents.clusterDomain" .root) | quote }}}
+  - {name: TLS_VERIFY, value: {{ $r.tlsVerify | quote }}}
+  - {name: MODEL_NAME, value: {{ $r.model | quote }}}
+  - {name: MODEL_VERSION, value: {{ $r.version | quote }}}
+  - {name: MODEL_URI, value: {{ .uri | quote }}}
+  - {name: MODEL_DESCRIPTION, value: {{ printf "%s: %s" .title .description | quote }}}
+  - {name: VERSION_DESCRIPTION, value: {{ .versionDescription | quote }}}
+  - {name: MODEL_FORMAT, value: {{ .format | quote }}}
+  command: [python3, -c]
+  args:
+  - |
+    import json, os, ssl, sys, urllib.error, urllib.parse, urllib.request
+    base = os.environ["REGISTRY_URL"]
+    token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read().strip()
+    ctx = ssl.create_default_context()
+    if os.environ["TLS_VERIFY"] != "true":
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+
+    def call(method, path, body=None):
+        req = urllib.request.Request(base + path, method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and method == "GET":
+                return None
+            sys.exit(f"{method} {path}: HTTP {e.code} {e.read()[:300]!r}")
+
+    q = urllib.parse.quote
+    name, version, uri = os.environ["MODEL_NAME"], os.environ["MODEL_VERSION"], os.environ["MODEL_URI"]
+    model = call("GET", f"/registered_model?name={q(name)}") or call("POST", "/registered_models", {
+        "name": name, "owner": "multi-agents",
+        "description": os.environ["MODEL_DESCRIPTION"]})
+    ver = call("GET", f"/model_version?name={q(version)}&parentResourceId={model['id']}") \
+        or call("POST", f"/registered_models/{model['id']}/versions", {
+            "name": version, "registeredModelId": model["id"], "author": "multi-agents",
+            "description": os.environ["VERSION_DESCRIPTION"]})
+    arts = (call("GET", f"/model_versions/{ver['id']}/artifacts") or {}).get("items", [])
+    if not any(a.get("uri") == uri for a in arts):
+        call("POST", f"/model_versions/{ver['id']}/artifacts", {
+            "artifactType": "model-artifact", "name": name, "uri": uri,
+            "modelFormatName": os.environ["MODEL_FORMAT"]})
+    print(f"registered model {name} (id {model['id']}), version {version} (id {ver['id']}), artifact {uri}")
+{{- end -}}

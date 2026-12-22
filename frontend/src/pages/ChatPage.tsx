@@ -10,7 +10,7 @@ import { PromptEditor } from '../components/chat/PromptEditor'
 import { SessionList } from '../components/chat/SessionList'
 import { Button, IconButton } from '../components/ui/Button'
 import { ErrorBanner, Spinner } from '../components/ui/Feedback'
-import { useAuth, type Domain } from '../auth/AuthContext'
+import { useAuth } from '../auth/AuthContext'
 import { useAgents } from '../hooks/useAgents'
 import { useChat } from '../hooks/useChat'
 import { useTranslation } from '../i18n/LanguageContext'
@@ -35,6 +35,7 @@ const EXAMPLES: { agent: string; key: string }[] = [
   { agent: 'tenders', key: 'conv.ex_tenders' },
   { agent: 'courrier_suivi', key: 'conv.ex_tracking' },
   { agent: 'courrier_info', key: 'conv.ex_info' },
+  { agent: 'science', key: 'conv.ex_science' },
 ]
 
 function usePersistedFlag(key: string, initial: boolean): [boolean, (v: boolean) => void] {
@@ -299,7 +300,10 @@ export default function ChatPage() {
                     <Sparkles className="h-3.5 w-3.5 text-brand-500" /> {t('conv.examples')}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {EXAMPLES.filter((ex) => can(agentVisual(ex.agent).domain as Domain)).map((ex) => (
+                    {EXAMPLES.filter((ex) => {
+                      const { access } = agentVisual(ex.agent)
+                      return !!access && can(access)
+                    }).map((ex) => (
                       <button
                         key={ex.key}
                         onClick={() => send(t(ex.key))}

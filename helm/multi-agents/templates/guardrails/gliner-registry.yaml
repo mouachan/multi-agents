@@ -74,53 +74,8 @@ spec:
       restartPolicy: OnFailure
       serviceAccountName: {{ $name }}
       containers:
-      - name: register
-        image: {{ .Values.global.cliImage }}
-        resources:
-          requests: {cpu: 20m, memory: 64Mi}
-          limits: {cpu: 200m, memory: 256Mi}
-        env:
-        - {name: REGISTRY_URL, value: {{ printf "https://%s-rest.%s/api/model_registry/v1alpha3" $r.service (include "multi-agents.clusterDomain" .) | quote }}}
-        - {name: TLS_VERIFY, value: {{ $r.tlsVerify | quote }}}
-        - {name: MODEL_NAME, value: {{ $r.model | quote }}}
-        - {name: MODEL_VERSION, value: {{ $r.version | quote }}}
-        - {name: MODEL_URI, value: {{ $g.kserve.storageUri | quote }}}
-        - {name: MODEL_TITLE, value: {{ $g.kserve.displayName | quote }}}
-        command: [python3, -c]
-        args:
-        - |
-          import json, os, ssl, sys, urllib.error, urllib.parse, urllib.request
-          base = os.environ["REGISTRY_URL"]
-          token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read().strip()
-          ctx = ssl.create_default_context()
-          if os.environ["TLS_VERIFY"] != "true":
-              ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-
-          def call(method, path, body=None):
-              req = urllib.request.Request(base + path, method=method,
-                                           data=json.dumps(body).encode() if body is not None else None,
-                                           headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-              try:
-                  with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-                      return json.load(r)
-              except urllib.error.HTTPError as e:
-                  if e.code == 404 and method == "GET":
-                      return None
-                  sys.exit(f"{method} {path}: HTTP {e.code} {e.read()[:300]!r}")
-
-          q = urllib.parse.quote
-          name, version, uri = os.environ["MODEL_NAME"], os.environ["MODEL_VERSION"], os.environ["MODEL_URI"]
-          model = call("GET", f"/registered_model?name={q(name)}") or call("POST", "/registered_models", {
-              "name": name, "owner": "multi-agents",
-              "description": os.environ["MODEL_TITLE"] + ": names of people in en, fr, de, es, it, pt "
-                             "(NeMo Guardrails personal data masking), Apache-2.0"})
-          ver = call("GET", f"/model_version?name={q(version)}&parentResourceId={model['id']}") \
-              or call("POST", f"/registered_models/{model['id']}/versions", {
-                  "name": version, "registeredModelId": model["id"], "author": "multi-agents",
-                  "description": "Served by KServe (InferenceService, custom ServingRuntime gliner-runtime)"})
-          arts = (call("GET", f"/model_versions/{ver['id']}/artifacts") or {}).get("items", [])
-          if not any(a.get("uri") == uri for a in arts):
-              call("POST", f"/model_versions/{ver['id']}/artifacts", {
-                  "artifactType": "model-artifact", "name": name, "uri": uri, "modelFormatName": "gliner"})
-          print(f"registered model {name} (id {model['id']}), version {version} (id {ver['id']}), artifact {uri}")
+      {{- include "multi-agents.modelRegistry.container" (dict "root" . "registry" $r "uri" $g.kserve.storageUri
+            "title" $g.kserve.displayName "format" "gliner"
+            "description" "names of people in en, fr, de, es, it, pt (NeMo Guardrails personal data masking), Apache-2.0"
+            "versionDescription" "Served by KServe (InferenceService, custom ServingRuntime gliner-runtime)") | nindent 6 }}
 {{- end }}

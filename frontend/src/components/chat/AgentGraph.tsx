@@ -41,7 +41,10 @@ function AgentNode({ agentId, active, live, label, onClick }: {
   )
 }
 
-/** Live topology: orchestrator -> A2A agents (postal = 3 profiles of one agent) -> MCP servers. */
+/**
+ * Live topology: orchestrator -> A2A agents (postal = 3 profiles of one agent; science = a LangChain
+ * agent) -> MCP Gateway -> MCP servers (science and memory for the science agent).
+ */
 export function AgentGraph({ activeAgentId, live, routing, activeServers, usedServers, onAgentClick }: AgentGraphProps) {
   const { t } = useTranslation()
   const { getServerInfo } = useToolDisplay()
@@ -76,6 +79,9 @@ export function AgentGraph({ activeAgentId, live, routing, activeServers, usedSe
             <AgentNode key={id} agentId={id} label={name(id)} active={activeAgentId === id} live={!!live} onClick={() => onAgentClick(id)} />
           ))}
         </div>
+      </div>
+      <div className="grid grid-cols-1">
+        <AgentNode agentId="science" label={name('science')} active={activeAgentId === 'science'} live={!!live} onClick={() => onAgentClick('science')} />
       </div>
       <div className="mx-auto h-3 w-px bg-line" />
 

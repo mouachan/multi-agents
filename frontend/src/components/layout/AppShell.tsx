@@ -73,8 +73,10 @@ function Logo({ collapsed }: { collapsed: boolean }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, can } = useAuth()
-  const inboxCount = useInboxCount(user.domains.length > 0)
+  const { user, can, caseDomains } = useAuth()
+  // the review inbox holds cases: a chat-only access (science) has none
+  const reviews = caseDomains.length > 0
+  const inboxCount = useInboxCount(reviews)
   const { t, locale, setLocale } = useTranslation()
   const { theme, toggleTheme } = useTheme()
   const { modelId } = usePlatform()
@@ -102,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Logo collapsed={collapsed} />
         </div>
         <nav className="flex-1 space-y-0.5 p-2">
-          {NAV.filter((n) => (!n.domain || can(n.domain)) && (!n.admin || user.admin) && (!n.review || user.domains.length > 0))
+          {NAV.filter((n) => (!n.domain || can(n.domain)) && (!n.admin || user.admin) && (!n.review || reviews))
             .map(({ to, key, icon: Icon, end, review }) => (
             <NavLink
               key={to}

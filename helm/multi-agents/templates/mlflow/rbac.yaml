@@ -28,7 +28,7 @@ subjects:
 - kind: ServiceAccount
   name: prompt-sync
   namespace: {{ $ns }}
-{{- range $name := list "claims" "tenders" "postal" }}
+{{- range $name := splitList " " (include "multi-agents.agentNames" .) }}
 {{- if (index $.Values.agents $name).enabled }}
 - kind: ServiceAccount
   name: {{ $name }}-agent

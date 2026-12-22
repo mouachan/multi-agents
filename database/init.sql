@@ -951,3 +951,30 @@ BEGIN
     LIMIT max_results;
 END;
 $$ LANGUAGE plpgsql;
+
+-- ============================================================================
+-- SCIENCE AGENT LESSONS
+-- ============================================================================
+-- What the science chat agent learnt from its mistakes. The agent proposes a lesson through the MCP
+-- server "memory" (status 'proposed'); a person validates or rejects it in the chat (backend
+-- /api/v1/lessons); the agent only reads the validated ones back (semantic search on the embedding,
+-- 768 dims like the other tables). Its sessions (LangGraph checkpoints) are in the schema
+-- science_sessions, created by an installation job. IF NOT EXISTS: the science-db job applies the same
+-- statements to an existing database (init.sql only runs on an empty one).
+CREATE TABLE IF NOT EXISTS science_lessons (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title TEXT NOT NULL,
+    lesson TEXT NOT NULL,
+    evidence TEXT,
+    status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'validated', 'rejected')),
+    proposed_by TEXT,
+    session_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    decided_by TEXT,
+    decided_at TIMESTAMPTZ,
+    decision_reason TEXT,
+    embedding vector(768)
+);
+
+CREATE INDEX IF NOT EXISTS idx_science_lessons_status ON science_lessons(status);
+-- END SCIENCE AGENT LESSONS (templates/science/db-job.yaml applies this section to an existing database)

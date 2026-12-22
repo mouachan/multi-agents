@@ -28,7 +28,11 @@ a sandbox needs). dict: root, name, agent, app, sandbox, openshell
   value: {{ $root.Values.agents.maxTokens | quote }}
 - name: OGX_TIMEOUT
   value: {{ $root.Values.agents.timeout | quote }}
+{{- if eq $name "science" }}
+{{- include "multi-agents.science.agentEnv" . | nindent 0 }}
+{{- else }}
 {{- include "multi-agents.mcp.agentEnv" $root | nindent 0 }}
+{{- end }}
 {{- if $root.Values.guardrails.enabled }}
 - name: GUARDRAILS_ENDPOINT
   value: {{ include "multi-agents.guardrails.endpoint" $root | quote }}
@@ -62,6 +66,40 @@ a sandbox needs). dict: root, name, agent, app, sandbox, openshell
 {{- end }}
 - name: LOG_LEVEL
   value: {{ $agent.logLevel | default "INFO" | quote }}
+{{- end }}
+
+{{- /*
+What the science agent (LangChain, agents/science-agent) calls itself instead of OGX: the chat model
+on the MaaS gateway (with the user's MaaS key), the MCP Gateway in the cluster (with the user's
+token), and its session store in PostgreSQL (its own account, schema science_sessions). In an
+OpenShell sandbox the password comes from the reconciler (envFiles). dict: as multi-agents.agent.env
+*/}}
+{{- define "multi-agents.science.agentEnv" -}}
+{{- $root := .root }}{{- $agent := .agent }}
+{{- $db := $root.Values.science.database -}}
+- name: MODEL_BASE_URL
+  value: {{ include "multi-agents.maas.chatUrl" $root | quote }}
+- name: MODEL_NAME
+  value: {{ $agent.model | default $root.Values.models.reasoning | quote }}
+- name: MODEL_TLS_VERIFY
+  value: {{ ternary $root.Values.models.maas.tlsVerify true $root.Values.models.maas.enabled | quote }}
+- name: MCP_GATEWAY_URL
+  value: {{ include "multi-agents.mcpGateway.url" $root | quote }}
+- name: AGENT_MAX_STEPS
+  value: {{ $agent.maxSteps | default 12 | quote }}
+- name: SESSIONS_DB_HOST
+  value: {{ printf "postgresql.%s.svc.cluster.local" (include "multi-agents.namespace" $root) | quote }}
+- name: SESSIONS_DB_PORT
+  value: "5432"
+- name: SESSIONS_DB_NAME
+  value: {{ $root.Values.postgresql.auth.database | quote }}
+- name: SESSIONS_DB_USER
+  value: {{ $db.sessionsUser | quote }}
+{{- if not .openshell }}
+- name: SESSIONS_DB_PASSWORD
+  valueFrom:
+    secretKeyRef: {name: {{ $db.secret }}, key: sessions-password}
+{{- end }}
 {{- end }}
 
 {{- /*

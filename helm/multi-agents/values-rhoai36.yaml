@@ -43,9 +43,17 @@ agents:
   enabled: true
   # each agent in an Agent Sandbox (AI hub > Agents > Deployments), hardened, deny-by-default network
   runtime: sandbox
+  # the chat agent written with LangChain / LangGraph (agents/science-agent): AIMNet2 on KServe,
+  # sessions in PostgreSQL, lessons validated by a person (science.*, mcp.science, mcp.memory)
+  science:
+    enabled: true
 
 mcp:
   useMCPServerCR: true
+  science:
+    enabled: true
+  memory:
+    enabled: true
   # run_python in OpenShell sandboxes (Technology Preview in 3.6) — needs the OpenShell gateway
   # with Keycloak OIDC, the openshell-sandbox-client Secret in this namespace and the Keycloak
   # issuer in mcp.sandbox.env.OPENSHELL_OIDC_ISSUER (see openshell/README.md)
@@ -97,3 +105,8 @@ embedding:
 #   --set-json 'auth.profiles.finance.users=["<user>"]'
 auth:
   enabled: true
+
+# The science agent's chemistry model (AIMNet2-rxn on KServe, CPU, profile cpu-model-serving)
+science:
+  aimnet:
+    enabled: true

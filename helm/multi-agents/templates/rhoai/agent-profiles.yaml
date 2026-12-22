@@ -3,13 +3,16 @@ Agent profiles of the OpenShift AI Gen AI studio (AI asset endpoints > Agents, p
 ConfigMaps agent-profile-<id> labelled opendatahub.io/agent-profile=true, holding a
 genai.redhat.com/v1alpha1 AgentProfile. Each one mirrors an A2A agent profile: the reasoning
 model through the users' MaaS subscription, the prompt of the MLflow Prompt Registry
-(latest version) and the MCP servers with the same tools (all read-only: the decisions are
-saved by the backend, never by a tool).
+(latest version) and the MCP servers with the same tools (read-only: the decisions are saved
+by the backend, never by a tool; propose_lesson only proposes a lesson for a person to validate).
+A server that is not enabled is left out; a profile with agent: <name> is rendered only while
+agents.<name> is enabled.
 */}}
 {{- if and .Values.rhoaiCatalog.enabled .Values.rhoaiCatalog.agentProfiles }}
 {{- $ns := include "multi-agents.namespace" . }}
 {{- $maasUrl := include "multi-agents.maas.gatewayUrl" . | trimSuffix "/v1" }}
 {{- range .Values.rhoaiCatalog.agentProfiles }}
+{{- if dig (.agent | default "") "enabled" true $.Values.agents }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -42,12 +45,13 @@ data:
       stream: true
       mcpServers:
       {{- range .mcpServers }}
-      {{- if or (ne .server "sandbox") $.Values.mcp.sandbox.enabled }}
+      {{- if (index $.Values.mcp .server).enabled }}
       - serverRef:
           kind: MCPServer
           name: {{ .server }}-server
         allowedTools: {{ .tools | toJson }}
       {{- end }}
       {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

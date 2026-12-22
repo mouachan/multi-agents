@@ -1,7 +1,8 @@
 """The agent profiles the chat can talk to, and the A2A agent behind each one.
 
-Three A2A agents run in the cluster (agents/), one per domain: claims-agent, tenders-agent,
-postal-agent. An agent offers one or more profiles: a system prompt (MLflow) and a set of MCP tools
+Four A2A agents run in the cluster (agents/): one per business domain (claims-agent, tenders-agent,
+postal-agent), and science-agent, a chat agent with no cases (LangChain, behind the same A2A contract).
+An agent offers one or more profiles: a system prompt (MLflow) and a set of MCP tools
 (agents/<name>-agent/agent.py). The postal agent has three: complaints, tracking, information.
 
 The chat router (app/services/chat/routing.py) picks a profile for each message among those the
@@ -19,7 +20,7 @@ from app.core.config import settings
 @dataclass(frozen=True)
 class AgentProfile:
     id: str                # the profile, sent to the agent in the A2A metadata ("claims", "courrier_suivi")
-    domain: str            # the domain: its A2A agent, and who may use the profile (app/domains)
+    domain: str            # its A2A agent, and who may use the profile (app/core/auth.py DOMAINS)
     prompt: str            # the profile's system prompt in the MLflow Prompt Registry
     name: str
     name_fr: str
@@ -27,7 +28,7 @@ class AgentProfile:
     description_fr: str
     color: str             # UI accent
     icon: str
-    page: str              # UI page of the domain
+    page: str              # UI page of the domain (the chat for an agent without cases)
     # Routing by keywords, used when the semantic router is off or fails (the semantic router
     # uses the skills of the agent cards instead)
     routing_keywords: List[str] = field(default_factory=list)
@@ -92,6 +93,19 @@ PROFILES: List[AgentProfile] = [
         color="teal", icon="truck", page="/postal",
         routing_keywords=["suivi", "suivre", "tracking", "numero suivi", "ou est mon colis", "ou en est",
                           "livraison", "statut colis"],
+    ),
+    AgentProfile(
+        id="science", domain="science", prompt="science-agent",
+        name="Science Agent", name_fr="Agent Science",
+        description="Computes reaction barriers with the AIMNet2 chemistry model and remembers the lessons "
+                    "a person validated",
+        description_fr="Calcule des barrières de réaction avec le modèle de chimie AIMNet2 et retient les leçons "
+                       "validées par une personne",
+        color="violet", icon="atom", page="/chat",
+        routing_keywords=["barrière", "barriere", "barrier", "réaction", "reaction", "chimie", "chemistry",
+                          "molécule", "molecule", "kcal", "énergie d'activation", "energie d'activation",
+                          "activation energy", "isomérisation", "isomerisation", "isomerization",
+                          "hcn", "hnc", "neb", "aimnet", "leçon", "lecon", "lesson"],
     ),
 ]
 

@@ -1,0 +1,8 @@
+# The science agent is written with LangChain / LangGraph (not the shared OGX executor).
+# Versions installed and tried together on 2026-12-22.
+langchain==1.7.1
+langgraph==1.3.5
+langgraph-checkpoint-postgres==3.3.0
+langchain-openai==1.8.11
+langchain-mcp-adapters==0.3.2
+psycopg[binary,pool]>=3.2,<4

@@ -9,8 +9,12 @@ WORKDIR /opt/app-root/src
 COPY agents/shared/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
+# An agent written with another framework brings its own requirements (agents/<agent>/requirements.txt)
+COPY --chown=1001:0 agents/${AGENT}/ ./agent-src/
+RUN if [ -f agent-src/requirements.txt ]; then pip install --no-cache-dir -r agent-src/requirements.txt; fi \
+ && mv agent-src/*.py . && rm -rf agent-src test_*.py
+
 COPY agents/shared/ ./shared/
-COPY agents/${AGENT}/agent.py ./agent.py
 # Prompt files of the chart, the fallback when the MLflow Prompt Registry does not answer. A pod
 # mounts the agent-prompts ConfigMap over them; an OpenShell sandbox has no volumes and uses these.
 COPY helm/multi-agents/files/prompts/agents/ /opt/app-root/prompts/

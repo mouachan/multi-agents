@@ -298,3 +298,52 @@ sandbox:
     type: integer
     description: Maximum execution time in seconds (default 20)
     required: false
+science:
+- name: compute_reaction_barrier
+  description: 'Compute the energy barrier of a chemical reaction with the AIMNet2-rxn machine-learned potential
+    (CPU, energies in kcal/mol, without zero-point energy). Returns the barrier, the reaction energy, whether the
+    calculation converged, the number of steps, the duration, the model version and the published reference values
+    with their source. A result with "converged": false is not a result: its "warning" says so and another method
+    must be used.'
+  accessType: read_only
+  parameters:
+  - name: reaction
+    type: string
+    description: 'The reaction, from the catalogue: "HCN->HNC" (isomerisation of hydrogen cyanide)'
+    required: true
+  - name: method
+    type: string
+    description: '"neb" (nudged elastic band from an interpolated path, at most 100 steps) or "scan" (relaxed scan
+      of the H-C-N angle, every point optimised)'
+    required: true
+memory:
+- name: search_lessons
+  description: Search the validated lessons (learnt from earlier mistakes and approved by a person) that apply to
+    a question. Proposed or rejected lessons are never returned.
+  accessType: read_only
+  parameters:
+  - name: query
+    type: string
+    description: What the question is about, e.g. "barrier HCN HNC NEB method"
+    required: true
+  - name: limit
+    type: integer
+    description: How many lessons at most (1 to 5)
+    required: false
+- name: propose_lesson
+  description: Propose a lesson learnt from a mistake, for a person to validate. It is stored as "proposed" and
+    is not used until a person validates it.
+  accessType: read_write
+  parameters:
+  - name: title
+    type: string
+    description: 'A short title, e.g. "HCN->HNC barrier: use scan, not NEB"'
+    required: true
+  - name: lesson
+    type: string
+    description: The rule to apply next time, in one or two sentences
+    required: true
+  - name: evidence
+    type: string
+    description: 'What showed it: the failed calculation and the one that worked, with their values'
+    required: true

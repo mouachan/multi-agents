@@ -27,7 +27,7 @@ data:
   # A2A agents, one per domain (app/agents.py)
   AGENT_TIMEOUT: "300"
 {{- if .Values.agents.enabled }}
-{{- range $name := list "claims" "tenders" "postal" }}
+{{- range $name := splitList " " (include "multi-agents.agentNames" .) }}
 {{- if (index $.Values.agents $name).enabled }}
   {{ upper $name }}_AGENT_A2A_URL: {{ include "multi-agents.agent.url" (dict "root" $ "name" $name) | quote }}
 {{- end }}
