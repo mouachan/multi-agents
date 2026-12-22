@@ -82,6 +82,15 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   pod started less than 15 minutes ago, so only the tool calls of the first minutes after a restart
   or a rollout can still answer 503 "guardrails check unavailable".
 * Tool results: the MCP servers still mask personal data themselves (config `multi-agents`).
+* GLiNER (names of people, en/fr/de/es/it/pt, for the `multi-agents` config's "gliner mask pii"
+  rails) is served by OpenShift AI: no OpenShift AI runtime serves GLiNER (vLLM lacks the
+  architecture, the guardrails detector runtime serves transformers classifiers with another API),
+  so a custom ServingRuntime `gliner-runtime` runs the `gliner-server` image (the API NeMo calls,
+  `POST /v1/extract`) and the InferenceService `gliner-pii` (RawDeployment, CPU, KServe
+  authentication off, NetworkPolicy: this namespace only) gets the model files from
+  `hf://urchade/gliner_multi_pii-v1:<revision>`; the tokenizer of its encoder still comes from
+  Hugging Face at start. A PostSync Job registers it in the Model Registry (AI hub > Models)
+  through the registry route. `guardrails.gliner.serving: deployment` keeps the former Deployment.
 * Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
   spans (HTTP request, each input and output rail, actions, LLM calls) over OTLP gRPC to the
   collector of OpenShift AI's own monitoring (`data-science-collector`, stored in

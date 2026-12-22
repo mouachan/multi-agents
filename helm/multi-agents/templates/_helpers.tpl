@@ -316,6 +316,17 @@ NeMo Guardrails (TrustyAI) — Service <cr-name>:80
 http://{{ .Values.guardrails.name }}.{{ include "multi-agents.namespace" . }}.svc.cluster.local
 {{- end -}}
 
+{{/* GLiNER extraction endpoint called by NeMo: the KServe predictor Service (port 80) or the
+     plain Deployment's Service (port 8080) */}}
+{{- define "multi-agents.guardrails.glinerEndpoint" -}}
+{{- $ns := include "multi-agents.namespace" . -}}
+{{- if eq .Values.guardrails.gliner.serving "kserve" -}}
+http://{{ .Values.guardrails.gliner.kserve.name }}-predictor.{{ $ns }}.svc.cluster.local/v1/extract
+{{- else -}}
+http://gliner-server.{{ $ns }}.svc.cluster.local:8080/v1/extract
+{{- end -}}
+{{- end -}}
+
 {{/* NeMo config section that turns on its OpenTelemetry spans (OpenShift AI 3.6 docs) */}}
 {{- define "multi-agents.guardrails.tracingConfig" -}}
 {{- with .Values.guardrails.tracing }}

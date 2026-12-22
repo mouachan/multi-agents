@@ -1,8 +1,8 @@
-{{- if and .Values.guardrails.enabled .Values.guardrails.gliner.enabled }}
+{{- if and .Values.guardrails.enabled .Values.guardrails.gliner.enabled (eq .Values.guardrails.gliner.serving "deployment") }}
 {{- /*
-GLiNER server for the NeMo rails "gliner mask pii on input / output": finds the names of people in
-French and five other languages (guardrails/gliner-server). The model is downloaded from Hugging
-Face at the first start into the PVC, then loaded from it.
+GLiNER server as a plain Deployment (guardrails.gliner.serving: deployment; the default, kserve, is
+templates/guardrails/gliner-kserve.yaml): the model is downloaded from Hugging Face at the first
+start into the PVC, then loaded from it.
 */}}
 {{- $ns := include "multi-agents.namespace" . }}
 {{- $g := .Values.guardrails.gliner }}

@@ -85,7 +85,7 @@ data:
               {{- toYaml .Values.guardrails.pii.outputEntities | nindent 14 }}
 {{- if .Values.guardrails.gliner.enabled }}
         gliner:
-          server_endpoint: {{ printf "http://gliner-server.%s.svc.cluster.local:8080/v1/extract" (include "multi-agents.namespace" .) }}
+          server_endpoint: {{ include "multi-agents.guardrails.glinerEndpoint" . }}
           threshold: {{ .Values.guardrails.gliner.threshold }}
           input:
             entities: {{ .Values.guardrails.gliner.entities | toJson }}

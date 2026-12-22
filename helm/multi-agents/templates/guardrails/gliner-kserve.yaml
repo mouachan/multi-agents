@@ -1,0 +1,108 @@
+{{- if and .Values.guardrails.enabled .Values.guardrails.gliner.enabled (eq .Values.guardrails.gliner.serving "kserve") }}
+{{- /*
+GLiNER (urchade/gliner_multi_pii-v1, names of people in French and five other languages) served by
+OpenShift AI: a custom ServingRuntime (no OpenShift AI runtime serves GLiNER: vLLM lacks the
+architecture, the guardrails detector runtime serves transformers classifiers with another API)
+with the gliner-server image, which keeps the API NeMo's "gliner mask pii" rails call
+(POST /v1/extract), and an InferenceService whose model files the KServe storage-initializer puts
+in /mnt/models. NeMo calls the predictor Service without a token: KServe authentication is off and
+only the pods of this namespace may call it.
+*/}}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- $g := .Values.guardrails.gliner }}
+---
+apiVersion: serving.kserve.io/v1alpha1
+kind: ServingRuntime
+metadata:
+  name: gliner-runtime
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: guardrails
+    opendatahub.io/dashboard: "true"
+  annotations:
+    openshift.io/display-name: GLiNER (CPU)
+    opendatahub.io/apiProtocol: REST
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  multiModel: false
+  supportedModelFormats:
+    - name: gliner
+      autoSelect: true
+  containers:
+    - name: kserve-container
+      image: {{ include "multi-agents.image" (dict "root" . "image" $g.image) }}
+      imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+      env:
+        - name: MODEL_NAME                 # the files put there by the storage-initializer
+          value: /mnt/models
+        - name: HF_HOME                    # the encoder's tokenizer, read from Hugging Face at start
+          value: /tmp/hf
+        - name: DEFAULT_LABELS
+          value: {{ join "," $g.entities | quote }}
+        {{- with $g.ignoredWords }}
+        - name: IGNORED_WORDS              # unset = the server's built-in list
+          value: {{ join "," . | quote }}
+        {{- end }}
+        - name: OMP_NUM_THREADS            # PyTorch threads = the CPU limit
+          value: {{ $g.threads | quote }}
+      ports:
+        - containerPort: 8080
+          protocol: TCP
+      startupProbe:
+        httpGet: {path: /health, port: 8080}
+        periodSeconds: 10
+        failureThreshold: 60
+      readinessProbe:
+        httpGet: {path: /health, port: 8080}
+        periodSeconds: 10
+      livenessProbe:
+        httpGet: {path: /health, port: 8080}
+        periodSeconds: 30
+        timeoutSeconds: 5
+---
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: {{ $g.kserve.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    component: guardrails
+    opendatahub.io/dashboard: "true"
+  annotations:
+    openshift.io/display-name: {{ $g.kserve.displayName | quote }}
+    serving.kserve.io/deploymentMode: RawDeployment
+    security.opendatahub.io/enable-auth: "false"
+    # healthy (Argo CD's InferenceService check) before the NeMo config (wave 4) points at it; the
+    # former gliner-server is pruned at the end of the sync
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    model:
+      modelFormat:
+        name: gliner
+      runtime: gliner-runtime
+      storageUri: {{ $g.kserve.storageUri | quote }}
+      resources:
+        {{- toYaml $g.resources | nindent 8 }}
+---
+# Only the pods of this namespace (NeMo) may call it
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $g.kserve.name }}-same-namespace
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      serving.kserve.io/inferenceservice: {{ $g.kserve.name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+{{- end }}

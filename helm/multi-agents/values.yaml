@@ -762,6 +762,26 @@ guardrails:
   # downloaded from Hugging Face at the first start into a volume.
   gliner:
     enabled: true
+    # kserve: OpenShift AI model serving (custom ServingRuntime with the image below, InferenceService,
+    # registered in the Model Registry; templates/guardrails/gliner-kserve.yaml)
+    # deployment: a plain Deployment with a model PVC (templates/guardrails/gliner.yaml)
+    serving: kserve
+    kserve:
+      name: gliner-pii                       # InferenceService; NeMo calls <name>-predictor
+      displayName: GLiNER multilingual PII
+      # Model files, pinned revision (KServe storage-initializer, hf://owner/model[:revision]).
+      # GLiNER also reads the tokenizer of its encoder, microsoft/mdeberta-v3-base, from Hugging
+      # Face at start
+      storageUri: hf://urchade/gliner_multi_pii-v1:1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d
+    # Model Registry entry (AI hub > Models), created by a PostSync Job through the registry's
+    # route (its Service only admits the routers)
+    registry:
+      enabled: true
+      namespace: rhoai-model-registries
+      service: model-registry
+      model: gliner-multi-pii
+      version: 1fcf13e8
+      tlsVerify: true
     image:
       registry: ""                         # empty = global.imageRegistry
       repository: gliner-server
