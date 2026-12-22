@@ -326,9 +326,11 @@ supportedModelFormats:
     autoSelect: true
 # odh-model-controller creates the metrics Service and ServiceMonitor of a deployment from these
 # (OpenShift AI monitoring: Observe & monitor > Metrics > Models)
+# (KServe's constants PrometheusPortAnnotationKey/PathAnnotationKey); /metrics/: the server's
+# /metrics answers a redirect
 annotations:
-  prometheus.kserve.io/port: "8080"
-  prometheus.kserve.io/path: /metrics
+  prometheus.io/port: "8080"
+  prometheus.io/path: /metrics/
 containers:
   - name: kserve-container
     image: {{ include "multi-agents.image" (dict "root" . "image" $g.image) }}

@@ -102,7 +102,7 @@ Operators that a Deployment patch cannot change (OLM reverts it): restart them b
   (`kserve_vllm:*`, even for its replica count): the server publishes `/metrics` under those names
   (extractions running, waiting, finished, end-to-end latency, label `model_name` = the
   InferenceService name KServe passes as `--served-model-name`), and the runtime's
-  `prometheus.kserve.io/port` / `path` annotations make odh-model-controller create the metrics
+  `prometheus.io/port` / `path` annotations (in its spec) make odh-model-controller create the metrics
   Service and ServiceMonitor; the token and time-to-first-token panels stay empty.
   `guardrails.gliner.serving: deployment` keeps the former Deployment.
 * Traces (Secure > *Monitor NeMo Guardrails performance*): both NeMo servers send OpenTelemetry
