@@ -47,6 +47,9 @@ agents:
   # sessions in PostgreSQL, lessons validated by a person (science.*, mcp.science, mcp.memory)
   science:
     enabled: true
+    # GLM 5.3 Flash (second MaaS, models.maas.extraProviders): best of the comparison of 2026-12-22
+    # (13/13, no text tool call); llama-scout-17b needed continuations, gpt-oss-120b invented a result
+    model: glm-53-flash
 
 mcp:
   useMCPServerCR: true
