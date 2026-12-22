@@ -81,6 +81,8 @@ PROPOSE_NOW = ("A calculation that did not converge was corrected in this answer
                "call propose_lesson now (short title, one-sentence rule, evidence with the values), then tell the "
                "user that a person must validate it.")
 BARRIER_TOOL = "compute_reaction_barrier"
+# The validated lessons given to the model, said under its answer when it did not cite them
+LESSONS_USED = {"fr": "Leçon validée prise en compte : « {title} »", "en": "Validated lesson taken into account: “{title}”"}
 ANNOUNCED_RETRIES = 3
 
 # First in the system prompt: Llama skipped them at its end
@@ -145,7 +147,7 @@ class LangChainExecutor(AgentExecutor):
                     f"- {lesson['title']}: {lesson['lesson']}" for lesson in lessons)) + instructions
                 logger.info("Validated lessons applied: %s", [lesson["title"] for lesson in lessons])
             result = await self._answer(updater, instructions, checked_input.text, tools, model_key,
-                                        context.context_id)
+                                        context.context_id, lessons, meta.get("language") or "fr")
 
             checked_output = result["guardrails_output"]
             output = result["streamed_output"]
@@ -258,7 +260,8 @@ class LangChainExecutor(AgentExecutor):
         return self._checkpointer
 
     async def _answer(self, updater: TaskUpdater, instructions: str, message: str, tools: list,
-                      model_key: str, thread_id: str) -> Dict[str, Any]:
+                      model_key: str, thread_id: str, lessons: Optional[List[Dict[str, Any]]] = None,
+                      language: str = "fr") -> Dict[str, Any]:
         """One LangGraph run, streamed: text through the output rails, tool activity as status updates."""
         agent = create_agent(self._model(model_key), tools=tools, system_prompt=instructions,
                              checkpointer=await self.checkpointer())
@@ -316,6 +319,11 @@ class LangChainExecutor(AgentExecutor):
                 request = HumanMessage(ACT_NOW)
             else:
                 break
+        text = "\n\n".join(texts)
+        uncited = [lesson["title"] for lesson in lessons or [] if lesson["title"] not in text]
+        if text and uncited:
+            line = LESSONS_USED.get(language, LESSONS_USED["fr"])
+            texts.append("\n".join(line.format(title=title) for title in uncited))
         await answer.finish("\n\n".join(texts))
         return {"streamed_output": answer.text, "guardrails_output": answer.verdict, "tool_calls": tool_calls,
                 "usage": usage, "lessons_proposed": lessons_proposed}

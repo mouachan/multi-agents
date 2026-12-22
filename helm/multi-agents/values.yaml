@@ -1182,7 +1182,7 @@ agents:
     framework: LangChain / LangGraph
     image:
       repository: science-agent
-      tag: v3.6.4-6                   # lessons first; announced calls made; a corrected calculation gets its lesson
+      tag: v3.6.4-7                   # lessons first; announced calls made; corrected -> lesson; lesson used said
     model: ""          # default: models.reasoning
     logLevel: INFO
     maxSteps: 12       # model calls + tool calls of one answer

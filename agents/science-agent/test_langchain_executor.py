@@ -226,3 +226,12 @@ async def test_a_converged_first_calculation_needs_no_lesson(executor, monkeypat
     monkeypatch.setattr(executor, "_model", lambda key: model)
     result = await executor._answer(Updater(), "instructions", "scan please", stub_tools([]), "k", "session-8")
     assert len(model.sent) == 2 and result["lessons_proposed"] == []
+
+
+async def test_a_lesson_given_but_not_cited_is_said_under_the_answer(executor, monkeypatch):
+    lesson = {"title": "HCN->HNC barrier: use scan, not NEB", "lesson": "Use scan."}
+    for text, said in (("Scan: 46.65 kcal/mol.", True), ("Following HCN->HNC barrier: use scan, not NEB: 46.65.", False)):
+        model = ScriptedModel(replies=[AIMessage(content=text)])
+        monkeypatch.setattr(executor, "_model", lambda key: model)
+        result = await executor._answer(Updater(), "instructions", "barrier?", [], "k", f"session-{said}", [lesson], "fr")
+        assert ("Leçon validée prise en compte : « HCN->HNC barrier: use scan, not NEB »" in result["streamed_output"]) is said
