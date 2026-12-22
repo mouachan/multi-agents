@@ -57,6 +57,16 @@ logger = logging.getLogger(__name__)
 logging.getLogger("mcp").setLevel(logging.WARNING)
 
 _user_token: ContextVar[Optional[str]] = ContextVar("lc_user_token", default=None)
+# The steps of the current request (model calls, tool calls), for its MLflow trace
+_steps: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar("lc_steps", default=None)
+
+
+def current_steps() -> List[Dict[str, Any]]:
+    steps = _steps.get()
+    if steps is None:
+        steps = []
+        _steps.set(steps)
+    return steps
 
 MODEL_BASE_URL = os.getenv("MODEL_BASE_URL", "")            # the MaaS gateway, ending with /v1
 MODEL_NAME = os.getenv("MODEL_NAME", "llama-scout-17b")
@@ -113,6 +123,7 @@ class LangChainExecutor(AgentExecutor):
         await updater.start_work()
 
         meta = _metadata(context)
+        _steps.set([])
         token = meta.pop("user_token", None)
         _user_token.set(token)
         model_key = meta.pop("model_key", None) or MODEL_API_KEY
@@ -178,7 +189,7 @@ class LangChainExecutor(AgentExecutor):
                 metadata={"prompt": prompt_info, "task_id": context.task_id, "context_id": context.context_id,
                           "guardrails": final["guardrails"], "framework": "langgraph",
                           "lessons_used": final["lessons_used"], **profile.tags},
-                traceparent=meta.get("traceparent"),
+                traceparent=meta.get("traceparent"), steps=current_steps(),
             )
             await updater.complete(_message(output, context, metadata=final))
         except RateLimitError as e:
@@ -233,6 +244,10 @@ class LangChainExecutor(AgentExecutor):
             logger.warning("Lessons unavailable: %s", type(e).__name__)
             return []
         lessons = found.get("lessons", []) if found.get("success", True) else []
+        current_steps().append({"type": "tool", "name": LESSONS_TOOL, "server": TOOL_TO_SERVER.get(LESSONS_TOOL, ""),
+                            "arguments": {"query": question[:500], "limit": 3}, "end_ns": time.time_ns(),
+                            "output": json.dumps([{k: l.get(k) for k in ("title", "lesson", "similarity")} for l in lessons],
+                                                 ensure_ascii=False)})
         await updater.update_status(TaskState.TASK_STATE_WORKING, _message(LESSONS_TOOL, metadata={
             "event": "tool_result", "name": LESSONS_TOOL, "server": "memory-server", "status": "completed",
             "arguments": json.dumps({"query": question[:200]}, ensure_ascii=False)}))
@@ -274,6 +289,7 @@ class LangChainExecutor(AgentExecutor):
         request = HumanMessage(message)
         arguments: Dict[str, Any] = {}               # of each tool call, shown with its result
         converged: List[bool] = []                   # of the barrier calculations of this answer
+        steps = current_steps()                      # the trace: every model call and tool call, in order
         for attempt in range(1 + ANNOUNCED_RETRIES):
             final_text = ""
             async for mode, data in agent.astream({"messages": [request]}, config, stream_mode=["messages", "updates"]):
@@ -293,6 +309,13 @@ class LangChainExecutor(AgentExecutor):
                             for call in msg.tool_calls:
                                 arguments[call.get("id")] = call.get("args")
                                 await self._tool_event(updater, "tool_call", call["name"], call.get("args"))
+                            steps.append({"type": "model", "model": MODEL_NAME, "usage": dict(msg.usage_metadata or {}),
+                                          "text": _text(msg.content), "end_ns": time.time_ns(),
+                                          "tool_calls": [{"name": c["name"], "arguments": c.get("args")} for c in msg.tool_calls]})
+                            # the text the model writes with a tool call (e.g. the results before a lesson
+                            # is proposed) is part of the answer too
+                            if msg.content:
+                                texts.append(_text(msg.content))
                             if msg.content and not msg.tool_calls:
                                 final_text = _text(msg.content)
                         elif isinstance(msg, ToolMessage):
@@ -300,14 +323,15 @@ class LangChainExecutor(AgentExecutor):
                             error = msg.status == "error"
                             tool_calls.append({"name": msg.name, "server": TOOL_TO_SERVER.get(msg.name, ""),
                                                "error": output if error else None})
+                            steps.append({"type": "tool", "name": msg.name, "server": TOOL_TO_SERVER.get(msg.name, ""),
+                                          "arguments": arguments.get(msg.tool_call_id), "output": output[:4000],
+                                          "error": output if error else None, "end_ns": time.time_ns()})
                             await self._tool_event(updater, "tool_result", msg.name, arguments.get(msg.tool_call_id),
                                                    output, error)
                             if msg.name == PROPOSE_TOOL and not error:
                                 lessons_proposed += _proposed(output)
                             if msg.name == BARRIER_TOOL and not error:
                                 converged.append(_converged(output))
-            if final_text:
-                texts.append(final_text)
             corrected = False in converged and True in converged[converged.index(False):]
             if attempt == ANNOUNCED_RETRIES:
                 break

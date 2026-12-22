@@ -2,8 +2,9 @@
 {{- $ns := include "multi-agents.namespace" . }}
 {{- /*
 "Multi-agents" tab of the OpenShift AI observability dashboard: PersesDashboard CRs named
-dashboard-<order>-<name> in the monitoring namespace (next to the datasources). OGX and MLflow
-metrics come from the OpenShift user-workload Prometheus (cluster datasource; OGX is scraped
+dashboard-<order>-<name> in the monitoring namespace (next to the datasources). The agent metrics of
+the backend (every framework, app/core/metrics.py), OGX and MLflow metrics come from the OpenShift
+user-workload Prometheus (cluster datasource; OGX is scraped
 through the ServiceMonitor of the OGXServer); MaaS (Limitador) counters from the RHOAI
 Prometheus, per <namespace>/<model> token rate limit. See RHOAI-3.5-SETUP.md, section 10.
 */}}
@@ -19,10 +20,88 @@ spec:
   config:
     display:
       name: Multi-agents
-      description: OGX (Responses API, MCP tools), Models-as-a-Service and MLflow for the multi-agents platform
+      description: Agents of every framework (backend A2A metrics), OGX (Responses API, MCP tools), Models-as-a-Service and MLflow
     duration: 1h
     variables: []
     panels:
+      agentTasks:
+        kind: Panel
+        spec:
+          display: {name: "Agent tasks", description: "A2A tasks sent by the backend to the agents, every framework (OGX, LangGraph)"}
+          plugin: {kind: StatChart, spec: {calculation: last, format: {unit: decimal}}}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource: {kind: PrometheusDatasource, name: cluster-prometheus-datasource}
+                    query: 'round(sum(increase(multiagents_agent_requests_total{namespace="{{ $ns }}"}[$__range])))'
+      agentFailures:
+        kind: Panel
+        spec:
+          display: {name: "Failed agent tasks", description: "A2A tasks that failed or were rejected (quota, guardrails, agent restarting)"}
+          plugin: {kind: StatChart, spec: {calculation: last, format: {unit: decimal}}}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource: {kind: PrometheusDatasource, name: cluster-prometheus-datasource}
+                    query: 'round(sum(increase(multiagents_agent_requests_total{namespace="{{ $ns }}",status!="completed"}[$__range])))'
+      agentRequests:
+        kind: Panel
+        spec:
+          display: {name: "Agent tasks per second by agent and framework", description: "Counted by the backend, the A2A caller of every agent"}
+          plugin: {kind: TimeSeriesChart, spec: {legend: {position: bottom}}}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource: {kind: PrometheusDatasource, name: cluster-prometheus-datasource}
+                    query: 'sum by (agent, framework) (rate(multiagents_agent_requests_total{namespace="{{ $ns }}"}[5m]))'
+      agentLatency:
+        kind: Panel
+        spec:
+          display: {name: "Agent task duration p90 by agent", description: "Whole A2A task as the backend sees it (model calls, tools, guardrails)"}
+          plugin: {kind: TimeSeriesChart, spec: {legend: {position: bottom}, yAxis: {format: {unit: seconds}}}}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource: {kind: PrometheusDatasource, name: cluster-prometheus-datasource}
+                    query: 'histogram_quantile(0.9, sum by (le, agent) (rate(multiagents_agent_duration_seconds_bucket{namespace="{{ $ns }}"}[5m])))'
+      agentTokens:
+        kind: Panel
+        spec:
+          display: {name: "Model tokens per second by model and framework", description: "Reported by the agents (usage of their model calls)"}
+          plugin: {kind: TimeSeriesChart, spec: {legend: {position: bottom}}}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource: {kind: PrometheusDatasource, name: cluster-prometheus-datasource}
+                    query: 'sum by (model, framework) (rate(multiagents_agent_model_tokens_total{namespace="{{ $ns }}"}[5m]))'
+      agentTools:
+        kind: Panel
+        spec:
+          display: {name: "MCP tool calls per second by tool and framework", description: "Tool calls made by the agents, through the MCP Gateway"}
+          plugin: {kind: TimeSeriesChart, spec: {legend: {position: bottom}}}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource: {kind: PrometheusDatasource, name: cluster-prometheus-datasource}
+                    query: 'sum by (tool, framework) (rate(multiagents_agent_tool_calls_total{namespace="{{ $ns }}"}[5m]))'
       concurrent:
         kind: Panel
         spec:
@@ -156,7 +235,7 @@ spec:
       maas:
         kind: Panel
         spec:
-          display: {name: "MaaS requests per second by model", description: "Limitador authorized calls for this namespace's subscription (namespace/model)"}
+          display: {name: "MaaS requests per second by model", description: "MaaS calls by model (Limitador authorized calls), every agent and user of this namespace's models"}
           plugin: {kind: TimeSeriesChart, spec: {legend: {position: bottom}, yAxis: {format: {unit: requests/sec}}}}
           queries:
             - kind: TimeSeriesQuery
@@ -165,7 +244,7 @@ spec:
                   kind: PrometheusTimeSeriesQuery
                   spec:
                     datasource: {kind: PrometheusDatasource, name: data-science-prometheus-datasource}
-                    query: 'sum by (limitador_namespace) (rate(authorized_calls_total{limitador_namespace=~"{{ $ns }}/.*"}[5m]))'
+                    query: 'sum by (model) (label_replace(rate(authorized_calls_total{limitador_namespace=~"{{ $ns }}/.*"}[5m]), "model", "$1", "limitador_namespace", ".*/(?:external-model-)?(.+?)(?:-[0-9a-f]{12})?$"))'
       maasTokens:
         kind: Panel
         spec:
@@ -178,7 +257,7 @@ spec:
                   kind: PrometheusTimeSeriesQuery
                   spec:
                     datasource: {kind: PrometheusDatasource, name: data-science-prometheus-datasource}
-                    query: 'sum by (limitador_namespace) (rate(authorized_hits_total{limitador_namespace=~"{{ $ns }}/.*"}[5m]))'
+                    query: 'sum by (model) (label_replace(rate(authorized_hits_total{limitador_namespace=~"{{ $ns }}/.*"}[5m]), "model", "$1", "limitador_namespace", ".*/(?:external-model-)?(.+?)(?:-[0-9a-f]{12})?$"))'
     layouts:
       - kind: Grid
         spec:
@@ -190,7 +269,17 @@ spec:
             - {x: 18, y: 0, width: 6, height: 4, content: {"$ref": "#/spec/panels/mcpStat"}}
       - kind: Grid
         spec:
-          display: {title: "Agents, tools and models", collapse: {open: true}}
+          display: {title: "Agents (every framework: OGX, LangGraph)", collapse: {open: true}}
+          items:
+            - {x: 0, y: 0, width: 6, height: 4, content: {"$ref": "#/spec/panels/agentTasks"}}
+            - {x: 6, y: 0, width: 6, height: 4, content: {"$ref": "#/spec/panels/agentFailures"}}
+            - {x: 0, y: 4, width: 12, height: 8, content: {"$ref": "#/spec/panels/agentRequests"}}
+            - {x: 12, y: 0, width: 12, height: 12, content: {"$ref": "#/spec/panels/agentLatency"}}
+            - {x: 0, y: 12, width: 12, height: 8, content: {"$ref": "#/spec/panels/agentTokens"}}
+            - {x: 12, y: 12, width: 12, height: 8, content: {"$ref": "#/spec/panels/agentTools"}}
+      - kind: Grid
+        spec:
+          display: {title: "OGX, MLflow and Models-as-a-Service", collapse: {open: true}}
           items:
             - {x: 0, y: 0, width: 12, height: 8, content: {"$ref": "#/spec/panels/requests"}}
             - {x: 12, y: 0, width: 12, height: 8, content: {"$ref": "#/spec/panels/latency"}}

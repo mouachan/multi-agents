@@ -34,6 +34,9 @@ spec:
             - containerPort: 8000
               name: http
               protocol: TCP
+            - containerPort: 9091         # Prometheus metrics of the agent calls (not on the Route)
+              name: metrics
+              protocol: TCP
           envFrom:
             - configMapRef:
                 name: backend-config

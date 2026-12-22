@@ -26,6 +26,8 @@ from a2a.client import Client, ClientConfig, ClientFactory
 from a2a.types import Message, Part, Role, SendMessageRequest, TaskState
 from google.protobuf import json_format, struct_pb2
 
+from app.core import metrics
+
 logger = logging.getLogger(__name__)
 
 _TERMINAL_ERRORS = {
@@ -89,6 +91,25 @@ class A2AClient:
         return card
 
     async def stream(
+        self,
+        base_url: str,
+        message: str,
+        context_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """The events of one A2A task (see the module doc); the task is counted in the agent metrics."""
+        started, done = time.time(), None
+        try:
+            async for event in self._stream(base_url, message, context_id, metadata):
+                if event.get("type") == "done":
+                    done = event
+                yield event
+        except Exception:
+            metrics.record(metadata, "error", time.time() - started)
+            raise
+        metrics.record(metadata, (done or {}).get("status") or "error", time.time() - started, done)
+
+    async def _stream(
         self,
         base_url: str,
         message: str,

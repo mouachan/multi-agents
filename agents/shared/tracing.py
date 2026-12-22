@@ -121,10 +121,13 @@ def log_agent_trace(
     duration_ms: int,
     metadata: Optional[Dict[str, Any]] = None,
     traceparent: Optional[str] = None,
+    steps: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     """Spans of one agent run. With the caller's W3C traceparent (A2A metadata) they join the
     caller's trace (backend chat turn or processing) as children of its A2A span; without it
-    the run is a trace of its own."""
+    the run is a trace of its own. `steps` (an agent that runs its own loop, e.g. LangGraph): its
+    model calls and tool calls in order, each {"type": "model"|"tool", ..., "end_ns"}, one span each,
+    instead of the tool spans and the single model span built from tool_calls and usage."""
     if _tracer is None:
         return
     try:
@@ -155,7 +158,9 @@ def log_agent_trace(
                 with _tracer.start_as_current_span("guardrails", attributes={"mlflow.spanType": "GUARDRAIL"}) as g:
                     g.set_attribute("mlflow.spanOutputs", _j(meta["guardrails"]))
 
-            for i, tc in enumerate(tool_calls):
+            if steps:
+                _step_spans(steps, start_ns)
+            for i, tc in enumerate([] if steps else tool_calls):
                 tool = tc.get("name") or f"tool-{i}"
                 with _tracer.start_as_current_span(f"tool:{tool}", attributes={
                     "mlflow.spanType": "TOOL", "tool.name": tool, "tool.server": str(tc.get("server") or ""),
@@ -166,8 +171,9 @@ def log_agent_trace(
                     if tc.get("error"):
                         span.set_status(StatusCode.ERROR, str(tc["error"]))
 
-            with _tracer.start_as_current_span("llm-response", attributes={
-                "mlflow.spanType": "CHAT_MODEL", "gen_ai.request.model": model, "gen_ai.response.model": model,
+            with _tracer.start_as_current_span("llm-response" if not steps else "answer", attributes={
+                "mlflow.spanType": "CHAT_MODEL" if not steps else "CHAIN",
+                "gen_ai.request.model": model, "gen_ai.response.model": model,
             }) as llm:
                 u = usage or {}
                 inp, out = int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0)
@@ -186,3 +192,35 @@ def log_agent_trace(
             }))
     except Exception as e:
         logger.warning("Tracing error: %s", e)
+
+
+def _step_spans(steps: List[Dict[str, Any]], start_ns: int) -> None:
+    """One span per model call (CHAT_MODEL: model, tokens, the tools it asked for) and per tool call
+    (TOOL: arguments, output), each from the end of the previous step to its own end."""
+    from opentelemetry.trace import StatusCode
+
+    previous = start_ns
+    for i, step in enumerate(steps):
+        end = int(step.get("end_ns") or previous)
+        if step.get("type") == "model":
+            u = step.get("usage") or {}
+            inp, out = int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0)
+            span = _tracer.start_span(f"model:{step.get('model')}", start_time=previous, attributes={
+                "mlflow.spanType": "CHAT_MODEL", "gen_ai.request.model": str(step.get("model") or ""),
+                "gen_ai.response.model": str(step.get("model") or ""),
+                "gen_ai.usage.input_tokens": inp, "gen_ai.usage.output_tokens": out, "step": i + 1})
+            span.set_attribute("mlflow.spanOutputs", _j({
+                "choices": [{"message": {"role": "assistant", "content": str(step.get("text") or "")[:4000],
+                                         "tool_calls": step.get("tool_calls") or []}}],
+                "usage": {"prompt_tokens": inp, "completion_tokens": out, "total_tokens": inp + out}}))
+        else:
+            tool = step.get("name") or f"tool-{i}"
+            span = _tracer.start_span(f"tool:{tool}", start_time=previous, attributes={
+                "mlflow.spanType": "TOOL", "tool.name": tool, "tool.server": str(step.get("server") or ""), "step": i + 1})
+            span.set_attribute("mlflow.spanInputs", _j({"arguments": step.get("arguments") or {}}))
+            span.set_attribute("mlflow.spanOutputs", _j({"output": str(step.get("output") or "")[:4000],
+                                                         "error": step.get("error")}))
+            if step.get("error"):
+                span.set_status(StatusCode.ERROR, str(step["error"])[:300])
+        span.end(end_time=max(end, previous))
+        previous = max(end, previous)

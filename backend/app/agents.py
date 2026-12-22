@@ -29,6 +29,7 @@ class AgentProfile:
     color: str             # UI accent
     icon: str
     page: str              # UI page of the domain (the chat for an agent without cases)
+    framework: str = "OGX"  # how the agent is written (metrics label): OGX Responses, LangGraph...
     # Routing by keywords, used when the semantic router is off or fails (the semantic router
     # uses the skills of the agent cards instead)
     routing_keywords: List[str] = field(default_factory=list)
@@ -101,7 +102,7 @@ PROFILES: List[AgentProfile] = [
                     "a person validated",
         description_fr="Calcule des barrières de réaction avec le modèle de chimie AIMNet2 et retient les leçons "
                        "validées par une personne",
-        color="violet", icon="atom", page="/chat",
+        color="violet", icon="atom", page="/chat", framework="LangGraph",
         routing_keywords=["barrière", "barriere", "barrier", "réaction", "reaction", "chimie", "chemistry",
                           "molécule", "molecule", "kcal", "énergie d'activation", "energie d'activation",
                           "activation energy", "isomérisation", "isomerisation", "isomerization",

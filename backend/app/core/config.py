@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     # ---- application
     app_name: str = "Multi-Agent AI Platform"
     app_version: str = "3.5.0"
+    metrics_port: int = 9091   # Prometheus metrics of the agent calls (app/core/metrics.py); 0 = off
     debug: bool = False
     environment: str = "production"
     api_v1_prefix: str = "/api/v1"

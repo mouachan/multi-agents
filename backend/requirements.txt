@@ -16,6 +16,9 @@ httpx>=0.26.0,<1.0.0
 a2a-sdk[http-server]>=1.2.2,<2.0.0
 spiffe>=0.3.2,<0.4              # SPIFFE JWT-SVID presented to the agents (spiffe.enabled)
 
+# Prometheus metrics of the agent calls (app/core/metrics.py)
+prometheus-client>=0.20,<1.0
+
 # Chat configuration file
 PyYAML>=6.0,<7.0
 

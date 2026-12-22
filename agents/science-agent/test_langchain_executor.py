@@ -235,3 +235,26 @@ async def test_a_lesson_given_but_not_cited_is_said_under_the_answer(executor, m
         monkeypatch.setattr(executor, "_model", lambda key: model)
         result = await executor._answer(Updater(), "instructions", "barrier?", [], "k", f"session-{said}", [lesson], "fr")
         assert ("Leçon validée prise en compte : « HCN->HNC barrier: use scan, not NEB »" in result["streamed_output"]) is said
+
+
+async def test_the_text_written_with_a_tool_call_is_kept(executor, monkeypatch):
+    with_call = AIMessage(content="NEB did not converge; scan: 46.65 kcal/mol.",
+                          tool_calls=[{"name": "propose_lesson", "id": "call-1",
+                                       "args": {"title": LESSON["title"], "lesson": "Use scan.", "evidence": "neb"}}])
+    model = ScriptedModel(replies=[with_call, AIMessage(content="Lesson proposed: a person must validate it.")])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools([]), "k", "session-9")
+    assert "46.65 kcal/mol" in result["streamed_output"] and "Lesson proposed" in result["streamed_output"]
+
+
+async def test_the_steps_of_the_run_are_recorded_for_the_trace(executor, monkeypatch):
+    import langchain_executor
+    langchain_executor._steps.set([])
+    model = ScriptedModel(replies=[call("compute_reaction_barrier", 1, reaction="HCN->HNC", method="scan"),
+                                   AIMessage(content="Scan: 46.65 kcal/mol.")])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    await executor._answer(Updater(), "instructions", "scan please", stub_tools([]), "k", "session-10")
+    steps = langchain_executor.current_steps()
+    assert [s["type"] for s in steps] == ["model", "tool", "model"]
+    assert steps[1]["name"] == "compute_reaction_barrier" and steps[1]["arguments"] == {"reaction": "HCN->HNC", "method": "scan"}
+    assert '"converged": true' in steps[1]["output"]

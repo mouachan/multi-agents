@@ -17,6 +17,31 @@ spec:
       targetPort: 8000
       protocol: TCP
       name: http
+    - port: 9091
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
   selector:
     app: backend
+{{- if .Values.observability.enabled }}
+---
+# The agent metrics of the backend (app/core/metrics.py), every framework alike, scraped by the
+# OpenShift user-workload Prometheus like OGX ("Multi-agents" dashboard of OpenShift AI)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: backend
+spec:
+  selector:
+    matchLabels:
+      app: backend
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+{{- end }}
 {{- end }}

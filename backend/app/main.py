@@ -21,7 +21,7 @@ from sqlalchemy import text
 
 from app.api import admin, auth, chat, lessons, review, sandbox
 from app.api.domains import domain_router
-from app.core import tracing
+from app.core import metrics, tracing
 from app.core.auth import current_user, require_admin, require_domain
 from app.core.config import settings
 from app.core.database import async_engine, dispose_engine
@@ -37,6 +37,7 @@ async def lifespan(app: FastAPI):
     logger.info("Starting %s %s (database %s:%s/%s)", settings.app_name, settings.app_version,
                 settings.postgres_host, settings.postgres_port, settings.postgres_database)
     tracing.init_mlflow()
+    metrics.start(settings.metrics_port)
     yield
     tracing.shutdown_tracing()
     await dispose_engine()
