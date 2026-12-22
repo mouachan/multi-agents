@@ -79,9 +79,8 @@ OpenShell sandbox the password comes from the reconciler (envFiles). dict: as mu
 {{- $db := $root.Values.science.database -}}
 - name: MODEL_BASE_URL
   value: {{ include "multi-agents.maas.chatUrl" $root | quote }}
-{{- $model := $agent.model | default $root.Values.models.reasoning }}
-- name: MODEL_NAME                       # the name the cluster MaaS expects in the requests
-  value: {{ (get (include "multi-agents.maas.modelTargets" $root | fromJson) $model | default (dict "target" $model)).target | quote }}
+- name: MODEL_NAME
+  value: {{ $agent.model | default $root.Values.models.reasoning | quote }}
 - name: MODEL_TLS_VERIFY
   value: {{ ternary $root.Values.models.maas.tlsVerify true $root.Values.models.maas.enabled | quote }}
 - name: MCP_GATEWAY_URL

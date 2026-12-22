@@ -109,6 +109,12 @@ maasGateway:
     kuadrantNamespace: kuadrant-system
     rhclOperatorNamespace: openshift-operators
 
+# API translation of the external models (MaasTenantConfig.spec.apiTranslation, off by default): the
+# payload processing rewrites the request for the selected provider, the "model" of an OpenAI chat
+# request included (ExternalModel targetModel). Without it the name the client sends reaches the
+# provider as is: a provider whose names differ (e.g. publishers/<p>/models/<m>) answers 404.
+maasApiTranslation: true
+
 # MaaS usage metering: Prometheus metrics labelled by the tenant (legacy usage dashboard) and the
 # usage logs of the Loki showback (preferred in 3.6: "Usage" and per-user "My Usage" pages).
 maasTelemetry:

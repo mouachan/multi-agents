@@ -16,6 +16,8 @@ metadata:
     {{- end }}
     argocd.argoproj.io/sync-options: ServerSideApply=true,SkipDryRunOnMissingResource=true,Prune=false,Delete=false
 spec:
+  apiTranslation:
+    enabled: {{ .Values.maasApiTranslation }}
   telemetry:
     enabled: true
     metrics: {{- toYaml .Values.maasTelemetry.metrics | nindent 6 }}

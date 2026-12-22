@@ -59,11 +59,8 @@ metadata:
   labels:
     {{- include "multi-agents.labels" $ | nindent 4 }}
 spec:
-  {{- if ne $t.target $m }}
-  # the name clients send: the provider's own (OpenShift AI 3.6 does not translate a client name to
-  # targetModel, ai-gateway-payload-processing#451); modelName allows the "/" of such names
-  modelName: {{ $t.target | quote }}
-  {{- end }}
+  # clients send {{ $m }}; the MaaS rewrites it to targetModel for the provider (API translation of
+  # the MaaS tenant, helm/rhoai maasApiTranslation)
   externalProviderRefs:
   - ref:
       name: {{ $t.provider }}
