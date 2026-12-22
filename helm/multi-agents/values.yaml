@@ -1242,6 +1242,13 @@ rhoaiCatalog:
   # model-catalog (AI hub > Agents / MCP servers) loads the ConfigMaps of this namespace
   # labelled opendatahub.io/catalog-source=true (the catalog pod restarts to reload them)
   namespace: rhoai-model-registries
+  # The catalog stores one MCP server record per name@version and never removes a version that left
+  # our entries: a version tied to the release left one card per release (3.6.0 to 3.6.4). The
+  # entries keep this version; change it only to publish a new version of the cards.
+  mcpVersion: "1.0.0"
+  # Our two sources (agents, MCP servers). To clear stale records: false (sync: the catalog restarts
+  # and drops them), then true (sync: it loads the current entries only).
+  sourcesEnabled: false
   # Source links of the entries ("Open repository", "Source code"); empty = no link
   repository:
     url: ""                # e.g. https://github.com/<org>/<repo>
