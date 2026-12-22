@@ -69,11 +69,12 @@ MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS", "12"))         # model calls + tool
 
 # Llama sometimes ends its turn announcing the next tool call ("I will now try the scan method")
 # instead of making it: the run continues once with ACT_NOW
-ANNOUNCED = re.compile(r"\b(I will now|I'll now|I will (?:try|run|call|use|compute|retry)|let me (?:try|run|call|use|compute)|"
-                       r"je vais (?:maintenant |donc )?(?:essayer|relancer|lancer|utiliser|calculer|appeler|refaire)|"
-                       r"je relance|nous allons (?:essayer|relancer|utiliser))\b", re.I)
+ANNOUNCED = re.compile(r"\b(I will now|I'll now|I will (?:try|run|call|use|compute|retry|propose)|I'll (?:try|propose)|"
+                       r"let me (?:try|run|call|use|compute|propose)|I (?:now )?propose a lesson|"
+                       r"je vais (?:maintenant |donc )?(?:essayer|relancer|lancer|utiliser|calculer|appeler|refaire|proposer)|"
+                       r"je (?:vous )?propose (?:une|la) leçon|je relance|nous allons (?:essayer|relancer|utiliser|proposer))\b", re.I)
 ACT_NOW = "Do it now: make the tool call you just announced, in this turn, instead of describing it."
-ANNOUNCED_RETRIES = 1
+ANNOUNCED_RETRIES = 2
 
 LESSONS_RULE = ("\n\nValidated lessons from earlier work (approved by a person). Apply those that fit the "
                 "request and cite the lesson you used by its title:\n{lessons}")
@@ -258,6 +259,7 @@ class LangChainExecutor(AgentExecutor):
         texts: List[str] = []
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": MAX_STEPS}
         request = HumanMessage(message)
+        arguments: Dict[str, Any] = {}               # of each tool call, shown with its result
         for attempt in range(1 + ANNOUNCED_RETRIES):
             final_text = ""
             async for mode, data in agent.astream({"messages": [request]}, config, stream_mode=["messages", "updates"]):
@@ -275,6 +277,7 @@ class LangChainExecutor(AgentExecutor):
                             for key in usage:
                                 usage[key] += (msg.usage_metadata or {}).get(key, 0)
                             for call in msg.tool_calls:
+                                arguments[call.get("id")] = call.get("args")
                                 await self._tool_event(updater, "tool_call", call["name"], call.get("args"))
                             if msg.content and not msg.tool_calls:
                                 final_text = _text(msg.content)
@@ -283,7 +286,8 @@ class LangChainExecutor(AgentExecutor):
                             error = msg.status == "error"
                             tool_calls.append({"name": msg.name, "server": TOOL_TO_SERVER.get(msg.name, ""),
                                                "error": output if error else None})
-                            await self._tool_event(updater, "tool_result", msg.name, None, output, error)
+                            await self._tool_event(updater, "tool_result", msg.name, arguments.get(msg.tool_call_id),
+                                                   output, error)
                             if msg.name == PROPOSE_TOOL and not error:
                                 lessons_proposed += _proposed(output)
             if final_text:

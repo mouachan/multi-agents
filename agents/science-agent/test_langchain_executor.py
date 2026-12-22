@@ -104,6 +104,7 @@ async def test_a_failed_method_is_corrected_and_a_lesson_proposed(executor, monk
                           ("tool_result", "compute_reaction_barrier", "science-server")]
     assert ("tool_result", "propose_lesson", "memory-server") in events
     assert json.loads(updater.statuses[0]["arguments"]) == {"reaction": "HCN->HNC", "method": "neb"}
+    assert json.loads(updater.statuses[1]["arguments"]) == {"reaction": "HCN->HNC", "method": "neb"}   # with its result
 
 
 async def test_the_session_continues_from_the_store(executor, monkeypatch):
@@ -168,9 +169,20 @@ async def test_an_announced_tool_call_is_made(executor, monkeypatch):
     assert "did not converge" in result["streamed_output"] and "46.65" in result["streamed_output"]
 
 
-async def test_an_announcement_is_continued_once_only(executor, monkeypatch):
-    model = ScriptedModel(replies=[AIMessage(content="I will now try the scan method."),
-                                   AIMessage(content="I will now try the scan method.")])
+async def test_an_announced_lesson_is_proposed(executor, monkeypatch):
+    model = ScriptedModel(replies=[
+        AIMessage(content="With scan: 46.65 kcal/mol. Je propose une leçon pour ne plus utiliser NEB ici."),
+        call("propose_lesson", 1, title=LESSON["title"], lesson="Use scan.", evidence="neb 100 steps"),
+        AIMessage(content="Lesson proposed: a person must validate it."),
+    ])
+    monkeypatch.setattr(executor, "_model", lambda key: model)
+    calls = []
+    result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools(calls), "k", "session-6")
+    assert calls == [("propose_lesson", LESSON["title"])] and len(result["lessons_proposed"]) == 1
+
+
+async def test_announcements_are_continued_a_bounded_number_of_times(executor, monkeypatch):
+    model = ScriptedModel(replies=[AIMessage(content="I will now try the scan method.")] * 3)
     monkeypatch.setattr(executor, "_model", lambda key: model)
     result = await executor._answer(Updater(), "instructions", "NEB please", stub_tools([]), "k", "session-5")
-    assert len(model.sent) == 2 and result["streamed_output"]
+    assert len(model.sent) == 3 and result["streamed_output"]

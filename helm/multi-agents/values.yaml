@@ -1174,7 +1174,7 @@ agents:
     framework: LangChain / LangGraph
     image:
       repository: science-agent
-      tag: v3.6.9                     # not streamed; an announced tool call is made
+      tag: v3.6.10                    # not streamed; announced tool calls are made; arguments with results
     model: ""          # default: models.reasoning
     logLevel: INFO
     maxSteps: 12       # model calls + tool calls of one answer
