@@ -18,8 +18,9 @@ sends the reaction and the method, the model server returns the result.
 - Read-only, no database
 
 ## Model
-AIMNet2-rxn (`aimnet2-rxn_0`), AIMNet2 code under the MIT license. The weights are downloaded by the
-KServe storage initializer when the model is deployed, never stored in the image.
+AIMNet2-rxn (`aimnet2-rxn_0`): code and weights under the MIT license (elements H, C, N, O). The
+weights are downloaded by the KServe storage initializer when the model is deployed, never stored in
+the image.
 
 ## Used by
 Science Agent (Recherche profile).

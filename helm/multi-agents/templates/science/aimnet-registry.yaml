@@ -76,6 +76,6 @@ spec:
       containers:
       {{- include "multi-agents.modelRegistry.container" (dict "root" . "registry" $r "uri" $a.storageUri
             "title" $a.displayName "format" "aimnet2"
-            "description" "machine-learned interatomic potential for reactions (energies and forces, CPU), reaction barriers of the science agent; code MIT"
+            "description" "machine-learned interatomic potential for reactions (energies and forces, CPU), reaction barriers of the science agent (H, C, N, O); code and weights MIT"
             "versionDescription" "Served by KServe (InferenceService, custom ServingRuntime aimnet-runtime)") | nindent 6 }}
 {{- end }}

@@ -884,7 +884,8 @@ science:
     enabled: false
     name: aimnet-rxn                       # InferenceService; science-server calls <name>-predictor
     displayName: AIMNet2-rxn reaction barriers
-    # Weights of the aimnet package's model registry (aimnet 0.2.6, code MIT), put in /mnt/models by
+    # Weights of the aimnet package's model registry (aimnet 0.2.6; code and weights MIT, model card
+    # huggingface.co/isayevlab/aimnet2-rxn; elements H, C, N, O only), put in /mnt/models by
     # the KServe storage-initializer: never in the image
     storageUri: https://storage.googleapis.com/aimnetcentral/aimnet2v2/AIMNet2rxn/aimnet2_rxn_0.pt
     modelVersion: aimnet2-rxn_0
