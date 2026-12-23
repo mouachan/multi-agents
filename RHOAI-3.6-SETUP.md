@@ -159,6 +159,23 @@ and the chat do not see the difference. Values: `agents.science`, `mcp.science`,
 - **Sandbox**: its own OpenShell policy (`openshell/policies/science-agent-policy.yaml`): MaaS gateway,
   MCP Gateway, PostgreSQL (`protocol: tcp`), NeMo, MLflow, SPIRE, nothing else.
 
+## 4d. Data path hardening (network, TLS, database accounts)
+
+- **NetworkPolicies** (`networkPolicies.enabled`): PostgreSQL admits this namespace and the OpenShell
+  supervisors (science agent sessions); the MCP Gateway admits this namespace, the OpenShift routers
+  (external listener) and the OpenShell supervisors. Nothing else in the cluster reaches them.
+- **TLS to PostgreSQL** (`postgresql.tls`): certificate of the OpenShift service CA (Secret
+  `postgresql-tls`), every client with `PGSSLMODE=require` (libpq and asyncpg read it; EvalHub's
+  `db-url` and the science agent's sessions follow), and `required: true`: `pg_hba` admits the local
+  socket and TLS connections only. Check: `pg_stat_ssl` joined to `pg_stat_activity`.
+- **One account per MCP server** (`postgresql.serverAccounts`): `mcp_<server>` granted only its
+  tables (read; INSERT/UPDATE of the document tables for the OCR), passwords in Secret
+  `mcp-db-credentials`, Job `mcp-db-accounts` (Sync wave 2) and init-postgres for an empty
+  database. `sandbox-server` and `science-server` have no database credentials. The owner account
+  stays with the backend, OGX's own account with OGX.
+- Not covered yet: TLS between the other services (a service mesh, to evaluate), image signing and
+  verification (`ImagePolicy`), integrity of the model weights.
+
 ## 5. Models-as-a-Service
 
 * Gateway `maas-default-gateway` (openshift-ingress, class `openshift-default`), Route

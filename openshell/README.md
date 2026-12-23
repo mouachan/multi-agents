@@ -72,7 +72,7 @@ The gateway reads the realm roles of `realm_access.roles`; client IDs follow the
 | Keycloak object | Settings | Used by |
 |---|---|---|
 | realm role `openshell-admin` | team `equipe-ops` | gateway administrators (workspaces, members, providers) |
-| realm role `openshell-user` | teams `equipe-demo-admin`, `equipe-finance`, `equipe-btp`, `equipe-logistique`; the `sandbox-server` service account | standard users, who also need workspace membership |
+| realm role `openshell-user` | teams `equipe-demo-admin`, `equipe-finance`, `equipe-btp`, `equipe-logistique`, `equipe-recherche`; the `sandbox-server` service account | standard users, who also need workspace membership |
 | client `openshell-api-openshell` | enabled, no flow, no secret | gateway API audience (`aud`) |
 | client `openshell-dashboard-openshell` | confidential, standard flow, PKCE S256, `https://dashboard-openshell.<domain>/oauth2/callback` | dashboard (oauth2-proxy) |
 | client `openshell-cli-openshell` | public, standard flow, PKCE S256, `http://127.0.0.1/*` | `openshell` CLI 0.1.3 |
