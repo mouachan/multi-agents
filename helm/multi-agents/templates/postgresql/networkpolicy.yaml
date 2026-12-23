@@ -1,0 +1,34 @@
+{{- if and .Values.postgresql.enabled .Values.networkPolicies.enabled }}
+{{- /*
+PostgreSQL holds the cases, the personal data and the agents' sessions: only its clients reach it.
+All of them are in this namespace (backend, MCP servers, OGX, EvalHub, the install and reset jobs),
+except the science agent's sandbox, whose egress leaves through the OpenShell supervisors (its own
+account, schema science_sessions; the sandbox policy allows PostgreSQL only).
+*/}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgresql-clients
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+    app: postgresql
+spec:
+  podSelector:
+    matchLabels:
+      name: postgresql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports: [{port: 5432, protocol: TCP}]
+    {{- if and .Values.agents.enabled .Values.agents.science.enabled (eq .Values.agents.runtime "openshell") }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.openshell.gateway.namespace }}}
+          podSelector:
+            matchLabels: {openshell.ai/boundary-role: supervisor}
+      ports: [{port: 5432, protocol: TCP}]
+    {{- end }}
+{{- end }}

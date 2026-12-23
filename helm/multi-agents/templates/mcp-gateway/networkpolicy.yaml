@@ -1,0 +1,33 @@
+{{- if and .Values.mcpGateway.enabled .Values.networkPolicies.enabled }}
+{{- /*
+The MCP Gateway (its Envoy pods) is reached by: this namespace (backend, broker, watchdog), the
+OpenShift routers (external listener: OGX, Kaiden, the OpenShift AI MCP catalog), and the agents'
+OpenShell supervisors (the science agent calls it from its sandbox). Nothing else in the cluster.
+*/}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-gateway-clients
+  namespace: {{ include "multi-agents.namespace" . }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: {{ .Values.mcpGateway.gatewayName }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+    - from:
+        - namespaceSelector:
+            matchLabels: {policy-group.network.openshift.io/ingress: ""}
+    {{- if and .Values.agents.enabled (eq .Values.agents.runtime "openshell") }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.openshell.gateway.namespace }}}
+          podSelector:
+            matchLabels: {openshell.ai/boundary-role: supervisor}
+    {{- end }}
+{{- end }}

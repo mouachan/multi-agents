@@ -1386,6 +1386,11 @@ rhoaiCatalog:
     enabled: true
     namespace: redhat-ods-applications
 
+# NetworkPolicies of the sensitive services: PostgreSQL and the MCP Gateway admit only their clients
+# (templates/postgresql/networkpolicy.yaml, templates/mcp-gateway/networkpolicy.yaml)
+networkPolicies:
+  enabled: true
+
 observability:
   enabled: true
   # RHOAI monitoring stack (DSCI monitoring): Perses dashboards live next to their datasources
