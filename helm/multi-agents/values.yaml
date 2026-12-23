@@ -815,8 +815,9 @@ guardrails:
     schedule: "*/2 * * * *"
     recentSeconds: 900
     timeoutSeconds: 120
-  # Agents: allow the request when NeMo is unreachable (true) or refuse it (false)
-  failOpen: true
+  # Agents: allow the request when NeMo is unreachable (true) or refuse it (false, with a message saying
+  # the checks are unavailable, after one retry)
+  failOpen: false
   # LLM self-check rail on input (jailbreak / off-topic) — adds one LLM call per message.
   # Off: the injection classifier below replaces it (no LLM call, ~0.3 s on CPU)
   selfCheckInput: false
@@ -971,9 +972,9 @@ mcpGateway:
     failMode: deny                # deny: 503 when NeMo is unreachable | allow: unchecked
     # Servers whose tool calls are checked (per-server config IDs; none globally). The classifier
     # reads at most guardrails.injection.maxWindows windows of a text (bounded time on CPU, under the
-    # router's 8 s), so ocr (documents) is checked on their beginning. sandbox (generated code) is not.
-    # memory: a lesson is text the agent reads again (also cleaned when it is written)
-    servers: [claims, tenders, postal, tracking, rag, ocr, memory]
+    # router's 8 s), so ocr (documents) is checked on their beginning. memory: a lesson is text the agent
+    # reads again (also cleaned when it is written). sandbox: the code the model generated and its output
+    servers: [claims, tenders, postal, tracking, rag, ocr, memory, sandbox, science]
     # Its own NeMo server (injection config only): the router waits at most 8 s per check, which
     # the shared server exceeded when the PII checks of concurrent processings queued before them
     server:
@@ -1087,13 +1088,16 @@ mcpGateway:
     enabled: false
     issuerUrl: ""  # OIDC issuer, e.g. https://keycloak.<clusterDomain>/realms/mcp
 
-  # Kuadrant RateLimitPolicy (kuadrant.io/v1) on the "mcp" listener
+  # Kuadrant RateLimitPolicy (kuadrant.io/v1). On the internal "mcps" listener every tools/call
+  # passes once, whatever the agent and its entry listener (the MCP protocol requests initialize,
+  # tools/list... do not count); 429 beyond. A processing makes 5-10 tool calls.
   rateLimit:
-    enabled: false
+    enabled: true
+    sectionName: mcps
     rates:
       - limit: 100
         window: 60s
-    counters: []  # CEL, e.g. "auth.identity.sub" (per-user, requires auth.enabled)
+    counters: [auth.identity.user.username]  # per user (OpenShift identity of the tool RBAC AuthPolicy)
 
 # =============================================================================
 # Gateway watchdog: after a cluster restart, a Gateway API gateway can start before Kuadrant
@@ -1158,7 +1162,7 @@ agents:
     description: "Insurance claims: OCR of the documents, similar claims (RAG), approve / deny / manual review"
     image:
       repository: claims-agent
-      tag: ""                         # empty = global.imageTag
+      tag: v3.6.4-1                   # guardrails fail closed: an unavailable check is said so
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -1176,7 +1180,7 @@ agents:
     description: "Construction tenders: requirements, internal capabilities and references, go / no-go / to analyse"
     image:
       repository: tenders-agent
-      tag: ""                         # empty = global.imageTag
+      tag: v3.6.4-1                   # guardrails fail closed: an unavailable check is said so
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -1194,7 +1198,7 @@ agents:
     description: "Postal complaints: parcel tracking, similar cases, refund / reship / reject / escalate"
     image:
       repository: postal-agent
-      tag: ""                         # empty = global.imageTag
+      tag: v3.6.4-1                   # guardrails fail closed: an unavailable check is said so
     model: ""          # default: models.reasoning
     logLevel: INFO
     resources:
@@ -1217,7 +1221,7 @@ agents:
     framework: LangChain / LangGraph
     image:
       repository: science-agent
-      tag: v3.6.4-9                   # sessions over TLS (SESSIONS_DB_SSLMODE); every step in MLflow
+      tag: v3.6.4-10                  # guardrails fail closed (unavailable message); sessions over TLS
     model: ""          # default: models.reasoning
     logLevel: INFO
     maxSteps: 12       # model calls + tool calls of one answer

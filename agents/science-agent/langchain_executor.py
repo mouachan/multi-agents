@@ -47,7 +47,7 @@ from shared import spiffe_auth, tracing
 from shared.config import AgentSettings
 from shared.executor import (CHAT_RULES_PROMPT, LANGUAGE_RULE_PROMPT, QUOTA_MESSAGES, WITHHELD_TOOLS_RULE, Profile,
                              _message, _metadata, _tool_trace)
-from shared.guardrails import Guardrails, blocked_message
+from shared.guardrails import Guardrails, blocked_message, refusal_message
 from shared.ogx_client import TOOL_TO_SERVER
 from shared.prompts import PromptStore, render
 from shared.streaming import AnswerStream
@@ -140,9 +140,10 @@ class LangChainExecutor(AgentExecutor):
         checked_input = await self.guardrails.check_input(user_text)
         await self._guardrails_event(updater, "input", checked_input.to_dict())
         if not checked_input.allowed:
-            refusal = blocked_message(meta.get("language"))
+            refusal = refusal_message(checked_input.status, meta.get("language"))
             await updater.reject(_message(refusal, context, metadata={
-                "output": refusal, "guardrails": {"input": checked_input.to_dict()}}))
+                "output": refusal, "guardrails": {"input": checked_input.to_dict()},
+                **({"error": "guardrails_unavailable"} if checked_input.status == "error" else {})}))
             return
 
         try:
@@ -163,7 +164,7 @@ class LangChainExecutor(AgentExecutor):
             checked_output = result["guardrails_output"]
             output = result["streamed_output"]
             if not checked_output["allowed"]:
-                output = blocked_message(meta.get("language"))
+                output = refusal_message(checked_output.get("status"), meta.get("language"))
             await self._guardrails_event(updater, "output", checked_output)
             final = {
                 "output": output,

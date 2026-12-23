@@ -37,6 +37,23 @@ def blocked_message(language: str | None) -> str:
     return BLOCKED_MESSAGES.get(language or "fr", BLOCKED_MESSAGE)
 
 
+# Fail closed (GUARDRAILS_FAIL_OPEN=false): NeMo did not answer, the request is refused without being
+# a judgement on it
+UNAVAILABLE_MESSAGES = {
+    "fr": "Les contrôles de sécurité (NeMo Guardrails) ne répondent pas pour le moment : la demande n'a pas "
+          "été traitée. Réessayez dans un instant.",
+    "en": "The safety checks (NeMo Guardrails) are not answering right now: the request was not processed. "
+          "Please try again in a moment.",
+}
+
+
+def refusal_message(status: str | None, language: str | None) -> str:
+    """What the user reads when the rails refuse: a block, or the checks being unavailable."""
+    if status in ("error", "unavailable"):
+        return UNAVAILABLE_MESSAGES.get(language or "fr", UNAVAILABLE_MESSAGES["fr"])
+    return blocked_message(language)
+
+
 @dataclass
 class GuardrailResult:
     allowed: bool

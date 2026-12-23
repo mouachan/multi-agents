@@ -67,7 +67,9 @@ class AnswerStream:
         trail = chunk[len(chunk.rstrip()):]
         result = await self.guardrails.check_output(chunk.strip())
         if not result.allowed:
-            self.verdict.update(allowed=False, status="blocked", rail=result.rail)
+            # an error refused (fail closed) is not a block: the answer says the checks are unavailable
+            self.verdict.update(allowed=False, status="unavailable" if result.status == "error" else "blocked",
+                                rail=result.rail, error=result.error)
             return None
         if result.status == "modified":
             self.verdict.update(status="modified", rail=result.rail)

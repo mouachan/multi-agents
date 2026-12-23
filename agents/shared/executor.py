@@ -52,7 +52,7 @@ from google.protobuf import json_format, struct_pb2
 from . import spiffe_auth, tracing
 from .config import AgentSettings
 from .decision import final_request, parse_masked_decision
-from .guardrails import Guardrails, blocked_message
+from .guardrails import Guardrails, blocked_message, refusal_message
 from .ogx_client import OGXClient, QuotaExceeded, wrote_tool_calls_as_text
 from .prompts import PromptStore, render
 from .streaming import AnswerStream
@@ -164,9 +164,10 @@ class DomainAgentExecutor(AgentExecutor):
         checked_input = await self.guardrails.check_input(user_text)
         await self._guardrails_event(updater, "input", checked_input.to_dict())
         if not checked_input.allowed:
-            refusal = blocked_message(meta.get("language"))
+            refusal = refusal_message(checked_input.status, meta.get("language"))
             await updater.reject(_message(refusal, context, metadata={
-                "output": refusal, "guardrails": {"input": checked_input.to_dict()}}))
+                "output": refusal, "guardrails": {"input": checked_input.to_dict()},
+                **({"error": "guardrails_unavailable"} if checked_input.status == "error" else {})}))
             return
 
         try:
@@ -179,7 +180,7 @@ class DomainAgentExecutor(AgentExecutor):
             checked_output = result["guardrails_output"]
             output = result["streamed_output"]
             if not checked_output["allowed"]:
-                output = blocked_message(meta.get("language"))
+                output = refusal_message(checked_output.get("status"), meta.get("language"))
                 await updater.add_artifact([new_text_part(output)], artifact_id="response",
                                            name="response", append=False, last_chunk=True)
             await self._guardrails_event(updater, "output", checked_output)

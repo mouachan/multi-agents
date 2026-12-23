@@ -46,3 +46,31 @@ async def test_no_precheck_by_default():
     g = rails("", blocked=set())
     await g.check_input("Bonjour")
     assert g.calls == [("user", "multi-agents")]
+
+
+def test_an_unavailable_check_is_not_called_a_block():
+    from shared.guardrails import BLOCKED_MESSAGES, UNAVAILABLE_MESSAGES, refusal_message
+    assert refusal_message("error", "fr") == UNAVAILABLE_MESSAGES["fr"]
+    assert refusal_message("unavailable", "en") == UNAVAILABLE_MESSAGES["en"]
+    assert refusal_message("blocked", "fr") == BLOCKED_MESSAGES["fr"]
+
+
+async def test_the_output_refused_on_error_is_marked_unavailable():
+    from types import SimpleNamespace
+    from shared.guardrails import GuardrailResult
+    from shared.streaming import AnswerStream
+
+    class Rails:
+        enabled = True
+
+        async def check_output(self, text):
+            return GuardrailResult(False, text, status="error", error="ConnectError")
+
+    class Updater:
+        async def add_artifact(self, *a, **k):
+            raise AssertionError("nothing is sent when the checks fail closed")
+
+    stream = AnswerStream(Updater(), Rails(), check_sentences=True)
+    await stream.add("Le sinistre est couvert. ")
+    await stream.finish("")
+    assert stream.verdict["allowed"] is False and stream.verdict["status"] == "unavailable"
