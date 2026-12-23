@@ -38,12 +38,13 @@ data:
     if [ -f /usr/bin/run-postgresql ]; then
       exec /usr/bin/run-postgresql
     else
-      exec docker-entrypoint.sh postgres{{ if .Values.postgresql.tls.enabled }} -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tls/tls.key{{ if .Values.postgresql.tls.required }} -c hba_file=/runtime-secrets/database/pg_hba.conf{{ end }}{{ end }}
+      exec docker-entrypoint.sh postgres{{ if .Values.postgresql.tls.enabled }} -c ssl=on -c ssl_cert_file=/tls/tls.crt -c ssl_key_file=/tls/tls.key{{ if .Values.postgresql.tls.required }} -c hba_file=/scripts/pg_hba.conf{{ end }}{{ end }}
     fi
     EOF
     chmod +x /runtime-secrets/database/entrypoint.sh
     {{- if and .Values.postgresql.tls.enabled .Values.postgresql.tls.required }}
-    # TLS required: the local socket (probes, admin) and TLS connections only
+    # TLS required: the local socket (probes, admin) and TLS connections only; written next to the
+    # entrypoint (mounted at /scripts in the postgresql container)
     cat <<EOF >/runtime-secrets/database/pg_hba.conf
     local   all   all                 trust
     hostssl all   all   0.0.0.0/0     scram-sha-256

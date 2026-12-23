@@ -67,7 +67,7 @@ postgresql:
   # (pg_stat_ssl), the local socket of the probes stays allowed
   tls:
     enabled: true
-    required: false
+    required: true
     sslmode: require
 
   # Storage
