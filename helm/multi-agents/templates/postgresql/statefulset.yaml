@@ -24,6 +24,9 @@ spec:
     metadata:
       labels:
         name: postgresql
+      annotations:
+        # the entrypoint and the TLS settings are written at start: a change restarts the pod
+        checksum/config: {{ include (print $.Template.BasePath "/postgresql/configmap.yaml") . | sha256sum | trunc 16 }}
     spec:
       affinity:
 {{- include "multiarch_node_affinity" . | nindent 8 }}
