@@ -10,7 +10,7 @@ import { StepOutput } from '../components/business/StepOutput'
 import { StepsTimeline } from '../components/business/StepsTimeline'
 import { ReviewPanel } from '../components/review/ReviewPanel'
 import { Button } from '../components/ui/Button'
-import { ErrorBanner, PageLoader } from '../components/ui/Feedback'
+import { ErrorBanner, NoticeBanner, PageLoader } from '../components/ui/Feedback'
 import { domainUI } from '../domains'
 import { useCase } from '../hooks/useCase'
 import { useTranslation } from '../i18n/LanguageContext'
@@ -68,6 +68,13 @@ export default function CaseDetailPage({ domain }: { domain: Domain }) {
 
       {c.status === 'failed' && c.metadata?.processing_error && (
         <ErrorBanner>{t('case.processingFailed')} {c.metadata.processing_error}</ErrorBanner>
+      )}
+      {c.status === 'processing' && c.metadata?.processing_notice?.reason === 'guardrails_unavailable' && (
+        <NoticeBanner>
+          {t('case.waitingChecks')
+            .replace('{time}', new Date(c.metadata.processing_notice.retry_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }))
+            .replace('{attempt}', String(c.metadata.processing_notice.attempt + 1))}
+        </NoticeBanner>
       )}
 
       <div className="grid gap-5 xl:grid-cols-5">

@@ -485,7 +485,7 @@ backend:
   # Image
   image:
     repository: backend
-    tag: v3.6.4-3                   # agent metrics (every framework), restarting agent message (empty = global.imageTag)
+    tag: v3.6.4-4                   # processing retried while the safety checks are unavailable (empty = global.imageTag)
 
   # Service
   service:
@@ -527,7 +527,7 @@ frontend:
   # Image
   image:
     repository: frontend
-    tag: v3.6.4-1                   # science agent: lesson cards, research profile (empty = global.imageTag)
+    tag: v3.6.4-2                   # waiting-for-safety-checks banner; lesson cards (empty = global.imageTag)
 
   # Service
   service:

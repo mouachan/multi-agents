@@ -255,6 +255,7 @@ class A2AClient:
             "prompt": final.get("prompt", {}),
             "guardrails": final.get("guardrails", {}),
             "lessons_proposed": final.get("lessons_proposed", []),
+            "error": final.get("error"),          # e.g. guardrails_unavailable, quota_exceeded
             "a2a": {
                 "task_id": task_id,
                 "context_id": task_context,

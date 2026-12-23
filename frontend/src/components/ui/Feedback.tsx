@@ -43,6 +43,15 @@ export function ErrorBanner({ children, onRetry, retryLabel }: { children: React
   )
 }
 
+export function NoticeBanner({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+      <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+      <div className="flex-1">{children}</div>
+    </div>
+  )
+}
+
 export function ProgressBar({ value, className, tone = 'bg-brand-500' }: { value: number; className?: string; tone?: string }) {
   const pct = Math.max(0, Math.min(100, value))
   return (

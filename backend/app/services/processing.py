@@ -16,10 +16,11 @@ POST /api/v1/<domain>/<id>/process marks the case "processing", starts process_c
 
 The whole processing is one MLflow trace (session "<entity>-<id>"): the agent's spans join it.
 """
+import asyncio
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,6 +58,15 @@ INVALID_DECISION = (("La décision de l'agent est illisible ou n'est pas une val
                     ("Lire l'analyse de l'agent", "Read the agent's analysis"))
 # Fields of the tools' outputs that name the case (or the claimant) they are about
 CASE_REFERENCES = (("claim_number",), ("document_id",), ("number",), ("tender", "number"), ("reclamation", "number"))
+
+
+class ChecksUnavailable(RuntimeError):
+    """The agent refused the processing because its safety checks (NeMo Guardrails) did not answer."""
+
+
+# A processing refused because the safety checks did not answer is asked again after these waits (the
+# job keeps the user's identity), the case showing it is waiting; after the last one it fails
+CHECKS_RETRY_SECONDS = (60, 120, 300, 600, 900)
 
 
 def job_name(spec: DomainSpec, case_id) -> str:
@@ -206,6 +216,8 @@ async def ask_agent(spec: DomainSpec, case, request: str, prompt_alias: Optional
         result = await get_a2a_client().send(base_url=profile.a2a_url, message=request,
                                              context_id=session, metadata=metadata)
         if result.get("status") != "completed":
+            if result.get("error") == "guardrails_unavailable":
+                raise ChecksUnavailable(result.get("output") or "the safety checks did not answer")
             raise RuntimeError(result.get("output") or f"agent task {result.get('status')}")
         return {**result, "trace": trace.link()}
     except Exception as e:
@@ -215,12 +227,35 @@ async def ask_agent(spec: DomainSpec, case, request: str, prompt_alias: Optional
         trace.finish(result.get("output", ""), {"agent_id": profile.id, "a2a": result.get("a2a")})
 
 
+async def ask_agent_until_checked(db: AsyncSession, spec: DomainSpec, case) -> Dict[str, Any]:
+    """ask_agent(), asked again while the safety checks are unavailable (CHECKS_RETRY_SECONDS): the
+    case stays "processing" with metadata processing_notice (attempt, next try) for the UI."""
+    for attempt, wait in enumerate((*CHECKS_RETRY_SECONDS, None), start=1):
+        try:
+            result = await ask_agent(spec, case, processing_request(spec, case))
+        except ChecksUnavailable as e:
+            if wait is None:
+                raise RuntimeError(f"{e} ({attempt} attempts)") from e
+            retry_at = datetime.now(timezone.utc) + timedelta(seconds=wait)
+            logger.warning("%s %s: safety checks unavailable, attempt %d, next at %s",
+                           spec.entity, case.id, attempt, retry_at.isoformat())
+            case.meta = {**(case.meta or {}), "processing_notice": {
+                "reason": "guardrails_unavailable", "attempt": attempt, "retry_at": retry_at.isoformat()}}
+            await db.commit()
+            await asyncio.sleep(wait)
+            continue
+        if (case.meta or {}).get("processing_notice"):
+            case.meta = {**case.meta, "processing_notice": None}
+        return result
+    raise RuntimeError("unreachable")
+
+
 async def process_case(db: AsyncSession, spec: DomainSpec, case_id) -> None:
     """Background job: the agent processes the case, its decision is saved (see the module doc)."""
     case = await db.get(spec.model, case_id)
     started = time.monotonic()
     try:
-        result = await ask_agent(spec, case, processing_request(spec, case))
+        result = await ask_agent_until_checked(db, spec, case)
         decision = checked(spec, case, result.get("decision") or {}, result.get("tool_calls", []))
         await decisions.save_agent_decision(db, spec, case, decision, result.get("model"))
         case.meta = {**(case.meta or {}),
@@ -238,7 +273,7 @@ async def process_case(db: AsyncSession, spec: DomainSpec, case_id) -> None:
         case = await db.get(spec.model, case_id)
         case.status = "failed"
         # shown on the case page, e.g. the agent's message when the MaaS quota of the profile is used up
-        case.meta = {**(case.meta or {}), "processing_error": str(e)[:500]}
+        case.meta = {**(case.meta or {}), "processing_error": str(e)[:500], "processing_notice": None}
         await db.commit()
         return
     logger.info("%s %s processed: %s", spec.label, case_number(spec, case), case.status)

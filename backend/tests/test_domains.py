@@ -209,3 +209,44 @@ async def test_a_claim_is_not_approved_without_a_covering_contract(client, agent
     case, _ = await processed_with(client, agent, claims, {"recommendation": "deny", "confidence": 0.95},
                                    [tool_call("compute_payout", payout)])
     assert case["status"] == claims.status_after("deny")
+
+
+async def test_a_processing_waits_for_the_safety_checks_and_is_asked_again(client, agent, fresh_data, domain, monkeypatch):
+    from app.services import processing
+    monkeypatch.setattr(processing, "CHECKS_RETRY_SECONDS", (0, 0, 0))
+    case = await first_case(client, domain.name)
+    decision = domain.human_decisions[0]
+    answers = [{"status": "rejected", "error": "guardrails_unavailable", "output": "checks unavailable"}] * 2
+    send = agent.send
+
+    async def flaky_send(*args, **kwargs):
+        if answers:
+            agent._record(*args, **kwargs)
+            return answers.pop(0)
+        return await send(*args, **kwargs)
+    monkeypatch.setattr(agent, "send", flaky_send)
+    agent.answer.update(output="done", decision={"recommendation": decision, "confidence": 0.9, "reasoning": "Clear"})
+
+    await client.post(f"{API}/{domain.name}/{case['id']}/process")
+    await wait_for_jobs()
+    processed = (await client.get(f"{API}/{domain.name}/{case['id']}")).json()
+    assert len(agent.requests) == 3                               # two refusals, then the decision
+    assert processed["status"] == domain.status_after(decision)
+    assert not processed["metadata"].get("processing_notice")
+
+
+async def test_a_processing_fails_when_the_safety_checks_never_answer(client, agent, fresh_data, domain, monkeypatch):
+    from app.services import processing
+    monkeypatch.setattr(processing, "CHECKS_RETRY_SECONDS", (0,))
+    case = await first_case(client, domain.name)
+
+    async def refused(*args, **kwargs):
+        agent._record(*args, **kwargs)
+        return {"status": "rejected", "error": "guardrails_unavailable", "output": "checks unavailable"}
+    monkeypatch.setattr(agent, "send", refused)
+
+    await client.post(f"{API}/{domain.name}/{case['id']}/process")
+    await wait_for_jobs()
+    failed = (await client.get(f"{API}/{domain.name}/{case['id']}")).json()
+    assert failed["status"] == "failed" and "2 attempts" in failed["metadata"]["processing_error"]
+    assert len(agent.requests) == 2
