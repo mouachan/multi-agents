@@ -375,7 +375,8 @@ def sessions_conninfo() -> str:
         return ""
     return make_conninfo(host=os.environ["SESSIONS_DB_HOST"], port=os.getenv("SESSIONS_DB_PORT", "5432"),
                          dbname=os.environ["SESSIONS_DB_NAME"], user=os.environ["SESSIONS_DB_USER"],
-                         password=os.environ["SESSIONS_DB_PASSWORD"], sslmode="disable", connect_timeout=10)
+                         password=os.environ["SESSIONS_DB_PASSWORD"], sslmode=os.getenv("SESSIONS_DB_SSLMODE", "prefer"),
+                         connect_timeout=10)
 
 
 def _text(content: Any) -> str:

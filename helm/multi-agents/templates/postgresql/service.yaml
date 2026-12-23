@@ -5,6 +5,10 @@ kind: Service
 metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    {{- if .Values.postgresql.tls.enabled }}
+    # TLS certificate of the service name, issued and renewed by the OpenShift service CA
+    service.beta.openshift.io/serving-cert-secret-name: postgresql-tls
+    {{- end }}
   name: postgresql
   namespace: {{ include "multi-agents.namespace" . }}
   labels:

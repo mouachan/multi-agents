@@ -95,6 +95,8 @@ OpenShell sandbox the password comes from the reconciler (envFiles). dict: as mu
   value: {{ $root.Values.postgresql.auth.database | quote }}
 - name: SESSIONS_DB_USER
   value: {{ $db.sessionsUser | quote }}
+- name: SESSIONS_DB_SSLMODE
+  value: {{ ternary $root.Values.postgresql.tls.sslmode "disable" $root.Values.postgresql.tls.enabled | quote }}
 {{- if not .openshell }}
 - name: SESSIONS_DB_PASSWORD
   valueFrom:

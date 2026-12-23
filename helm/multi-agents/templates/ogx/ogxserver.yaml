@@ -44,6 +44,7 @@ spec:
         value: postgresql.{{ include "multi-agents.namespace" . }}.svc.cluster.local
       - name: POSTGRES_PORT
         value: "5432"
+      {{- include "postgres.sslEnv" . | nindent 6 }}
       - name: POSTGRES_DB
         valueFrom:
           secretKeyRef:

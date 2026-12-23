@@ -61,6 +61,15 @@ postgresql:
       userNameKey: POSTGRES_USER
       databaseKey: POSTGRES_DATABASE
 
+  # TLS of the connections (certificate of the OpenShift service CA, Secret postgresql-tls). The
+  # clients get PGSSLMODE (libpq, asyncpg): "require" encrypts. required: the server refuses the
+  # connections without TLS (pg_hba hostssl only); turn it on once every client uses TLS
+  # (pg_stat_ssl), the local socket of the probes stays allowed
+  tls:
+    enabled: true
+    required: false
+    sslmode: require
+
   # Storage
   persistence:
     enabled: true
@@ -1183,7 +1192,7 @@ agents:
     framework: LangChain / LangGraph
     image:
       repository: science-agent
-      tag: v3.6.4-8                   # every model text kept; one MLflow span per model call and tool call
+      tag: v3.6.4-9                   # sessions over TLS (SESSIONS_DB_SSLMODE); every step in MLflow
     model: ""          # default: models.reasoning
     logLevel: INFO
     maxSteps: 12       # model calls + tool calls of one answer

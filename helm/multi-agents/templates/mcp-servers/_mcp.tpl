@@ -37,6 +37,7 @@ Usage: include "multi-agents.mcp.env" (dict "root" $ "name" "claims" "cfg" .Valu
   value: "5432"
 - name: POSTGRES_USER
   value: {{ $db.lessonsUser | quote }}
+{{ include "postgres.sslEnv" $root }}
 {{- else if ne .name "science" }}
 {{- include "postgres.env" $root }}
 {{- end }}

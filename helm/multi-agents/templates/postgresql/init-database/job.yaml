@@ -36,6 +36,7 @@ spec:
               value: /tmp
             - name: PG_WAIT_SECONDS       # then the Job fails with the cause (init-pg.sh)
               value: "300"
+            {{- include "postgres.sslEnv" . | nindent 12 }}
           {{- if contains "/" .Values.postgresql.image.repository }}
           image: {{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}
           {{- else }}

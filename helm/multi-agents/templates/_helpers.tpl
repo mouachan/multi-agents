@@ -225,6 +225,14 @@ nodeAffinity:
 
 {{/* WARNING: valueFrom secrets isn't CIS compliant */}}
 {{/* should export env vars from a script within container, as done with postgres */}}
+{{/* TLS mode of the PostgreSQL clients (libpq, asyncpg read PGSSLMODE) */}}
+{{- define "postgres.sslEnv" -}}
+{{- if and .Values.postgresql.enabled .Values.postgresql.tls.enabled -}}
+- name: PGSSLMODE
+  value: {{ .Values.postgresql.tls.sslmode | quote }}
+{{- end -}}
+{{- end -}}
+
 {{- define "postgres.env" -}}
 - name: POSTGRES_DATABASE
   valueFrom:
@@ -245,6 +253,7 @@ nodeAffinity:
     secretKeyRef:
       name: {{ quote .Values.postgresql.auth.existingSecret }}
       key: {{ quote .Values.postgresql.auth.secretKeys.userNameKey }}
+{{ include "postgres.sslEnv" . }}
 {{- end }}
 
 {{/* =========================================================================

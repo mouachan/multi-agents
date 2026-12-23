@@ -29,6 +29,7 @@ spec:
         securityContext: {readOnlyRootFilesystem: true}
         env:
         - {name: HOME, value: /tmp}
+        {{- include "postgres.sslEnv" . | nindent 8 }}
         volumeMounts:
         - {mountPath: /cluster-secrets, name: secrets}
         - {mountPath: /evalhub-secrets, name: evalhub-secrets}

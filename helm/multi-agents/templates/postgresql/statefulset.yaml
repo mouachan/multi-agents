@@ -93,6 +93,11 @@ spec:
               subPath: database
             - mountPath: /var/lib/postgresql
               name: tmp
+            {{- if .Values.postgresql.tls.enabled }}
+            - mountPath: /tls
+              name: tls
+              readOnly: true
+            {{- end }}
 {{- if .Values.postgresql.persistence.enabled }}
             - mountPath: /var/lib/postgresql/data
               name: data
@@ -145,6 +150,13 @@ spec:
         - emptyDir:
             sizeLimit: 1Gi
           name: tmp
+        {{- if .Values.postgresql.tls.enabled }}
+        # owned by root, 0640: what PostgreSQL accepts for a key it does not own
+        - name: tls
+          secret:
+            secretName: postgresql-tls
+            defaultMode: 0640
+        {{- end }}
   updateStrategy:
     type: RollingUpdate
 {{- if .Values.postgresql.persistence.enabled }}

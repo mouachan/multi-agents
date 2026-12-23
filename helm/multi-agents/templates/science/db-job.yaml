@@ -49,6 +49,7 @@ spec:
         env:
         - {name: HOME, value: /tmp}
         - {name: SESSIONS_SCHEMA, value: {{ $db.sessionsSchema | quote }}}
+        {{- include "postgres.sslEnv" . | nindent 8 }}
         volumeMounts:
         - {mountPath: /cluster-secrets, name: secrets}
         - {mountPath: /science-secrets, name: science-secrets}
@@ -106,6 +107,7 @@ spec:
         - {name: SESSIONS_DB_PORT, value: "5432"}
         - {name: SESSIONS_DB_NAME, value: {{ .Values.postgresql.auth.database | quote }}}
         - {name: SESSIONS_DB_USER, value: {{ $db.sessionsUser | quote }}}
+        - {name: SESSIONS_DB_SSLMODE, value: {{ ternary .Values.postgresql.tls.sslmode "disable" .Values.postgresql.tls.enabled | quote }}}
         - name: SESSIONS_DB_PASSWORD
           valueFrom:
             secretKeyRef: {name: {{ $db.secret }}, key: sessions-password}
