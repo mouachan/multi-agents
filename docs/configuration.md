@@ -59,6 +59,7 @@ An access profile is an OpenShift group; its rights are OpenShift RBAC in the na
 | Finance | `multi-agents-finance` | claims | 500k tokens/h |
 | BTP | `multi-agents-btp` | tenders | 500k tokens/h |
 | Logistique | `multi-agents-logistics` | postal | 500k tokens/h |
+| Recherche | `multi-agents-research` | science | 500k tokens/h |
 
 The same rule is applied by the UI (pages, chat routing), the backend API and the MCP Gateway (each
 tool call, `auth.agentTools`). Administrators give profiles on the admin page, or with

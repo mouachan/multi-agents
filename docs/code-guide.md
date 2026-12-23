@@ -22,6 +22,7 @@ backend/
 agents/
   shared/           the A2A agent: executor.py (request → answer), decision.py, streaming.py...
   <domain>-agent/   agent.py: the profiles (prompt + tools) and the skills of the agent card
+  science-agent/    LangGraph executor (langchain_executor.py) and its own requirements.txt
   tests/            agent unit tests
 frontend/src/
   domains/          the business domains as the UI shows them: one file each + types.ts

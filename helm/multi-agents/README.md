@@ -74,6 +74,10 @@ RHOAI-3.5-SETUP.md, section 7 (*Upgrades*).
 | `openshell.reconciler.*` | disabled | OpenShell reconciler (hook + CronJob): workspace members, the agents' sandboxes with `agents.runtime=openshell` ([openshell/README.md](../../openshell/README.md#agents-in-openshell-sandboxes)) |
 | `mcpGateway.*` | enabled | MCP Gateway, its `GatewayClass` when absent |
 | `gatewayWatchdog.*` | MCP gateway on, MaaS gateway off | restarts a gateway stuck after a cluster restart |
+| `agents.science.*`, `mcp.science/memory`, `science.*` | enabled in values-rhoai36 | science agent (LangGraph), AIMNet2 on KServe, lessons memory |
+| `models.maas.extraProviders` | empty | other external MaaS, their models published by the cluster MaaS |
+| `networkPolicies.enabled` | true | PostgreSQL and MCP Gateway admit their clients only |
+| `postgresql.tls.*`, `postgresql.serverAccounts.*` | TLS required, accounts on | PostgreSQL TLS; one account per MCP server |
 | `guardrails.*` | enabled | NeMo Guardrails, Presidio entities, GLiNER |
 | `auth.*` | enabled in values-rhoai36 | OpenShift login, access profiles (groups + RBAC) |
 | `mlflow.*`, `observability.*`, `rhoaiCatalog.*` | enabled | traces and prompts, Perses dashboard, AI hub catalog |

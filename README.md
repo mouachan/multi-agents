@@ -22,7 +22,10 @@ What the demo shows:
   tool results.
 * **Governance**: OpenShift login, access profiles (OpenShift groups), every tool call checked for the
   user by the **MCP Gateway**; the agents are only given the tools the profile allows and say so, and
-  call the models as the user, so the **MaaS** applies a token quota per profile.
+  call the models as the user, so the **MaaS** applies a token quota per profile. PostgreSQL and the
+  MCP Gateway admit only their clients, PostgreSQL requires TLS, each MCP server has its own account.
+* **Any framework**: the science agent is written with LangChain / LangGraph behind the same A2A
+  contract (AIMNet2 chemistry model on KServe, lessons validated by a person).
 * **Observability**: one **MLflow** trace per chat turn or processing, agent prompts versioned in the
   MLflow Prompt Registry, metrics dashboard.
 
@@ -42,12 +45,12 @@ screens: chapter cards and one large caption per scene tell the story. To record
 graph LR
     U["User"] --> F["Frontend"]
     F --> B["Backend<br/>cases · decisions · review · chat"]
-    B -->|A2A| A["Agents<br/>claims · tenders · postal"]
+    B -->|A2A| A["Agents<br/>claims · tenders · postal<br/>science (LangGraph)"]
     A -->|checks| N["NeMo Guardrails"]
     A -->|Responses API| O["OGX"]
     O --> M["Models-as-a-Service"]
     O -->|MCP + user token| G["MCP Gateway"]
-    G --> S["MCP servers<br/>ocr · rag · claims · tenders<br/>postal · tracking · sandbox"]
+    G --> S["MCP servers<br/>ocr · rag · claims · tenders<br/>postal · tracking · sandbox<br/>science · memory"]
     S --> D[("PostgreSQL + pgvector")]
     B --> D
     B & A --> L["MLflow<br/>traces · prompts"]

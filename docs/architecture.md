@@ -10,12 +10,12 @@ see [code-guide.md](code-guide.md).
 graph LR
     U["User (browser)"] --> F["Frontend<br/>React + nginx"]
     F -->|/api| B["Backend<br/>FastAPI"]
-    B -->|A2A| A["Agents<br/>claims · tenders · postal"]
+    B -->|A2A| A["Agents<br/>claims · tenders · postal<br/>science (LangGraph)"]
     A -->|/v1/checks| N["NeMo Guardrails"]
     A -->|Responses API| O["OGX"]
     O -->|models| M["Models-as-a-Service"]
     O -->|MCP + user token| G["MCP Gateway"]
-    G --> S["MCP servers<br/>ocr · rag · claims · tenders<br/>postal · tracking · sandbox"]
+    G --> S["MCP servers<br/>ocr · rag · claims · tenders<br/>postal · tracking · sandbox<br/>science · memory"]
     S -->|output rails| N
     S --> D[("PostgreSQL<br/>+ pgvector")]
     B --> D
@@ -27,7 +27,7 @@ graph LR
 |---|---|---|
 | Frontend | Case lists and pages, review inbox, chat, admin, sandbox page | `frontend/` |
 | Backend | Business API, processing jobs, decisions, human review, chat sessions, access profiles | `backend/app/` |
-| Agents | One A2A agent per domain; each runs guardrails, then the model with its MCP tools | `agents/` |
+| Agents | One A2A agent per domain; each runs guardrails, then the model with its MCP tools; the science agent with LangGraph instead of OGX | `agents/` |
 | OGX | Responses API (formerly LlamaStack): calls the model, runs the MCP tool calls | RHOAI operator |
 | MCP servers | The tools: read cases, OCR, similarity searches, payout in the sandbox | `backend/mcp_servers/` |
 | MCP Gateway | One MCP endpoint for every tool; checks each call against the user's rights | Helm `templates/mcp-gateway/` |
