@@ -630,3 +630,23 @@ containers:
 {{- range $p := .Values.models.maas.extraProviders }}{{ if $p.host }}{{ range $p.models }}{{ $_ := set $t .name (dict "provider" $p.name "target" (.target | default .name)) }}{{ end }}{{ end }}{{ end -}}
 {{- $t | toJson -}}
 {{- end -}}
+
+
+{{/* "true" when the MCP servers connect with their own PostgreSQL accounts */}}
+{{- define "multi-agents.mcp.dbAccounts" -}}
+{{- if and .Values.postgresql.enabled .Values.postgresql.serverAccounts.enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/* The grants of the MCP servers' accounts (SQL, idempotent): everything revoked, then what each uses.
+     Run by the mcp-db-accounts Job (existing database) and by init-postgres after init.sql. */}}
+{{- define "multi-agents.mcp.dbGrants" -}}
+{{- range $name, $acc := .Values.postgresql.serverAccounts.servers }}
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_{{ $name }}') THEN
+  REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mcp_{{ $name }};
+  GRANT SELECT ON {{ join ", " $acc.select }} TO mcp_{{ $name }};
+  {{- with $acc.write }}
+  GRANT INSERT, UPDATE ON {{ join ", " . }} TO mcp_{{ $name }};
+  {{- end }}
+END IF; END $$;
+{{- end }}
+{{- end -}}

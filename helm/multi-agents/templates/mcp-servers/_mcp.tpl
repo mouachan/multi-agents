@@ -38,7 +38,21 @@ Usage: include "multi-agents.mcp.env" (dict "root" $ "name" "claims" "cfg" .Valu
 - name: POSTGRES_USER
   value: {{ $db.lessonsUser | quote }}
 {{ include "postgres.sslEnv" $root }}
-{{- else if ne .name "science" }}
+{{- else if and (include "multi-agents.mcp.dbAccounts" $root) (hasKey $root.Values.postgresql.serverAccounts.servers .name) }}
+{{- /* its own account: the tables it uses only (postgresql.serverAccounts) */}}
+- name: POSTGRES_DATABASE
+  value: {{ $root.Values.postgresql.auth.database | quote }}
+- name: POSTGRES_HOST
+  value: postgresql
+- name: POSTGRES_PASSWORD
+  valueFrom:
+    secretKeyRef: {name: {{ $root.Values.postgresql.serverAccounts.secret }}, key: {{ printf "%s-password" .name }}}
+- name: POSTGRES_PORT
+  value: "5432"
+- name: POSTGRES_USER
+  value: {{ printf "mcp_%s" .name | quote }}
+{{ include "postgres.sslEnv" $root }}
+{{- else if not (or (eq .name "science") (and (include "multi-agents.mcp.dbAccounts" $root) (eq .name "sandbox"))) }}
 {{- include "postgres.env" $root }}
 {{- end }}
 - name: OGX_ENDPOINT

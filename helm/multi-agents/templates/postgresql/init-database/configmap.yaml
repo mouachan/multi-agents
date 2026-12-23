@@ -93,6 +93,14 @@ data:
     PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \
         --host postgresql "$POSTGRESQL_DATABASE" -c \
         "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS trace JSONB"
+{{- if include "multi-agents.mcp.dbAccounts" . }}
+    # the MCP servers' accounts (created by the mcp-db-accounts job): the tables each one uses
+    cat > /tmp/mcp-grants.sql <<'SQL'
+    {{- include "multi-agents.mcp.dbGrants" . | nindent 4 }}
+    SQL
+    PGPASSWORD="$POSTGRESQL_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$POSTGRESQL_USER" \
+        --host postgresql "$POSTGRESQL_DATABASE" -q -f /tmp/mcp-grants.sql
+{{- end }}
 {{- if include "multi-agents.science.database" . }}
     # the lessons account of memory-server (created by the science-db job): read and insert only
     PGPASSWORD="$POSTGRESQL_PASSWORD" psql -U "$POSTGRESQL_USER" \

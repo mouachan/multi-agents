@@ -70,6 +70,31 @@ postgresql:
     required: true
     sslmode: require
 
+  # Least privilege of the MCP servers: each one connects with its own account, granted only the
+  # tables it uses (read, plus the writes of the OCR), instead of the owner account (a superuser in
+  # this image). Accounts and grants: Job mcp-db-accounts (Sync wave 2) and init-postgres (empty
+  # database); passwords: Secret mcp-db-credentials (<server>-password), generated, never in git.
+  # The servers without a table (sandbox, science) get no PostgreSQL credentials at all.
+  serverAccounts:
+    enabled: true
+    secret: mcp-db-credentials
+    servers:
+      claims:
+        select: [claims, claim_documents, claim_decisions, users, user_contracts]
+      tenders:
+        select: [tenders, tender_documents, tender_decisions]
+      postal:
+        select: [reclamations, reclamation_documents, reclamation_decisions, tracking_events]
+      tracking:
+        select: [tracking_events, reclamations]
+      rag:
+        select: [users, user_contracts, claims, claim_documents, claim_decisions, tenders, tender_documents,
+                 tender_decisions, reclamations, reclamation_documents, reclamation_decisions, company_capabilities,
+                 company_references, historical_tenders, knowledge_base, courrier_knowledge_base]
+      ocr:
+        select: [claims, users, tenders, reclamations, claim_documents, tender_documents, reclamation_documents]
+        write: [claim_documents, tender_documents, reclamation_documents]   # INSERT, UPDATE
+
   # Storage
   persistence:
     enabled: true

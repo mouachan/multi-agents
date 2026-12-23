@@ -1,0 +1,90 @@
+{{- if include "multi-agents.mcp.dbAccounts" . }}
+{{- $sa := .Values.postgresql.serverAccounts }}
+{{- $ns := include "multi-agents.namespace" . }}
+{{- if and .Values.secrets.create (not .Values.global.gitops) }}
+---
+# Passwords of the MCP servers' accounts, generated at the first install and read back on every
+# upgrade (multi-agents.secretValue). With global.gitops the secrets-init hook creates this Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $sa.secret }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{- range $name, $_ := $sa.servers }}
+  {{ $name }}-password: {{ include "multi-agents.secretValue" (dict "root" $ "name" (printf "secrets.mcp%sDbPassword" $name) "value" "" "secret" $sa.secret "key" (printf "%s-password" $name) "generate" true) | quote }}
+  {{- end }}
+{{- end }}
+---
+# The MCP servers' accounts (postgresql.serverAccounts), before the servers start (Sync wave 2, like
+# evalhub-db and science-db): a role per server with the password of its Secret, then, on an
+# initialized database, the grants of the tables it uses only (init-postgres grants them on an empty
+# one, after init.sql). Idempotent: passwords follow the Secret, grants are revoked and given again.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mcp-db-accounts
+  namespace: {{ $ns }}
+  labels:
+    {{- include "multi-agents.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+      - name: accounts
+        image: {{ if contains "/" .Values.postgresql.image.repository }}{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}{{ else }}{{ .Values.global.imageRegistry }}/{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}{{ end }}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        securityContext: {readOnlyRootFilesystem: true}
+        env:
+        - {name: HOME, value: /tmp}
+        {{- include "postgres.sslEnv" . | nindent 8 }}
+        volumeMounts:
+        - {mountPath: /cluster-secrets, name: secrets}
+        - {mountPath: /mcp-secrets, name: mcp-secrets}
+        - {mountPath: /tmp, name: temp}
+        command: [/bin/bash, -c]
+        args:
+        - |
+          set -euo pipefail
+          export PGPASSWORD="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.userPasswordKey }})"
+          DATABASE="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.databaseKey }})"
+          ADMIN="$(cat /cluster-secrets/{{ .Values.postgresql.auth.secretKeys.userNameKey }})"
+          for i in $(seq 1 60); do pg_isready -h postgresql -q && break; sleep 5; done
+          psql() { command psql -v ON_ERROR_STOP=1 -U "$ADMIN" --host postgresql -d "$DATABASE" "$@"; }
+          {{- range $name, $_ := $sa.servers }}
+          psql -q -v pw="$(cat /mcp-secrets/{{ $name }}-password)" <<'SQL'
+          SELECT 'CREATE ROLE mcp_{{ $name }} LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_{{ $name }}') \gexec
+          ALTER ROLE mcp_{{ $name }} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pw';
+          SQL
+          echo "account mcp_{{ $name }}"
+          {{- end }}
+          if psql -tAc "SELECT to_regclass('public.claims') IS NOT NULL" | grep -q t; then
+            cat > /tmp/grants.sql <<'SQL'
+          {{- include "multi-agents.mcp.dbGrants" . | nindent 10 }}
+          SQL
+            psql -q -f /tmp/grants.sql
+            echo "grants applied"
+          else
+            echo "empty database: init-postgres grants the tables after init.sql"
+          fi
+      volumes:
+      - {name: temp, emptyDir: {}}
+      - {name: secrets, secret: {secretName: {{ .Values.postgresql.auth.existingSecret }}}}
+      - {name: mcp-secrets, secret: {secretName: {{ $sa.secret }}}}
+{{- end }}
